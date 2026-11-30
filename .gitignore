@@ -14,5 +14,8 @@ dist
 .better_auth_secret.tmp
 tmp-active-partner-accounts.json
 tmp-active-partner-accounts.csv
+scripts/.supabase-to-blob-map.json
+scripts/.sanity-to-blob-map.json
+scripts/.property-images-to-blob-map.json
 !.env.example
 .env*

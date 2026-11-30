@@ -481,7 +481,10 @@ export default function AdminDestinations() {
     queryFn: async () => {
       const res = await cms.list("destinations", null, null, 500);
       if (res?.error) throw new Error(res.error);
-      return res?.items || [];
+      // Sanity draft placeholder — never show in the admin directory.
+      return (res?.items || []).filter(
+        (d) => norm(d?.name) !== "preview" && String(d?.slug || "").toLowerCase() !== "preview"
+      );
     },
     staleTime: 30 * 1000,
   });

@@ -22,7 +22,10 @@ const googleClientSecret = process.env.GOOGLE_CLIENT_SECRET;
 
 const PORTAL_ORIGIN = "https://portal.the100collection.com";
 const PORTAL_ORIGIN_LEGACY = "https://portal.theonehundredcollection.com";
+const SITE_ORIGIN = "https://the100collection.com";
+const SITE_WWW_ORIGIN = "https://www.the100collection.com";
 const VERCEL_ORIGIN = "https://100collectionos.vercel.app";
+const AUTH_COOKIE_DOMAIN = ".the100collection.com";
 
 function authFallbackURL() {
   if (process.env.BETTER_AUTH_URL) return process.env.BETTER_AUTH_URL.replace(/\/$/, "");
@@ -51,6 +54,8 @@ export const auth = betterAuth({
     allowedHosts: [
       "portal.the100collection.com",
       "portal.theonehundredcollection.com",
+      "the100collection.com",
+      "www.the100collection.com",
       "100collectionos.vercel.app",
       "*.vercel.app",
       "localhost:*",
@@ -67,10 +72,17 @@ export const auth = betterAuth({
     "http://127.0.0.1:3000",
     PORTAL_ORIGIN,
     PORTAL_ORIGIN_LEGACY,
+    SITE_ORIGIN,
+    SITE_WWW_ORIGIN,
     VERCEL_ORIGIN,
   ],
   advanced: {
     trustedProxyHeaders: Boolean(process.env.VERCEL),
+    // Shared session with the public marketing site on the same root domain.
+    crossSubDomainCookies: {
+      enabled: true,
+      domain: AUTH_COOKIE_DOMAIN,
+    },
   },
   hooks: {
     before: createAuthMiddleware(async (ctx) => {

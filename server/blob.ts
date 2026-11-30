@@ -4,14 +4,8 @@ import { put } from "@vercel/blob";
 const MAX_BYTES = 15 * 1024 * 1024;
 const CONCURRENCY = 4;
 
-const HOSTED_HINTS = [
-  "blob.vercel-storage.com",
-  "supabase.co/storage",
-  // Sanity CDN is NOT treated as final hosting — ingest re-uploads to Blob.
-  "media.base44.com",
-  "base44.app",
-  "base44.com",
-];
+/** Only Vercel Blob counts as final hosting — everything else is re-uploaded. */
+const HOSTED_HINTS = ["blob.vercel-storage.com"];
 
 const EXT_BY_TYPE: Record<string, string> = {
   "image/jpeg": "jpg",
@@ -171,7 +165,7 @@ export async function ingestRemoteImages(
       batch.map(async (source) => {
         if (existingExact.has(source)) return null;
 
-        // Already on our CDN / partner hosts: only keep if not already listed.
+        // Already on Vercel Blob: keep (deduped). Anything else is re-uploaded.
         if (isAlreadyHosted(source) || !blobConfigured()) {
           const hash = await hashImageUrl(source);
           if (hash) {
