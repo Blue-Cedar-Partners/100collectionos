@@ -93,6 +93,9 @@ export default function SupabaseImagesGallery({
       }
     } catch (e) {
       console.error("[SupabaseImagesGallery] save failed:", e?.message || e);
+      // Revert optimistic reorder/edits when Neon write fails.
+      setLocalImages(propImages);
+      window.alert(e?.message || "Could not save photo order. Please try again.");
     } finally {
       setSaving(false);
     }

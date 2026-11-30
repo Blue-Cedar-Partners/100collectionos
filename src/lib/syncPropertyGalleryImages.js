@@ -28,6 +28,10 @@ function validSbId(id) {
   return s;
 }
 
+function invokeError(res) {
+  return res?.data?.error || res?.error || null;
+}
+
 /**
  * @param {object} opts
  * @param {string} [opts.propertyId] Base44 Property id
@@ -46,6 +50,7 @@ export async function syncPropertyGalleryImages({
 } = {}) {
   const urls = normalizeGalleryUrls(images);
   let sbId = validSbId(supabasePropertyId);
+  const lookup = listingUrl || seed.listing_url || seed.vrm_url || seed.url || null;
 
   const imagePayload = {
     images: urls,
@@ -56,107 +61,147 @@ export async function syncPropertyGalleryImages({
 
   let propertyRow = null;
 
-  if (sbId) {
+  async function updateSb(id) {
     const res = await base44.functions.invoke("supabaseProperties", {
       action: "update",
-      id: sbId,
+      id,
       data: imagePayload,
+      url: lookup || undefined,
     });
-    if (res.data?.error) throw new Error(res.data.error);
-    propertyRow = res.data?.property || null;
-  } else {
-    // Try resolve an existing public row by listing URL before creating.
-    const lookup = listingUrl || seed.listing_url || seed.vrm_url || seed.url;
+    const err = invokeError(res);
+    if (err) throw new Error(typeof err === "string" ? err : err.message || "update failed");
+    return res.data?.property || res?.property || null;
+  }
+
+  async function resolveSbId() {
+    if (sbId) {
+      try {
+        const got = await base44.functions.invoke("supabaseProperties", {
+          action: "get",
+          id: sbId,
+        });
+        const existing = got.data?.property || got?.property;
+        if (existing?.id != null) return String(existing.id);
+      } catch {
+        /* continue */
+      }
+    }
     if (lookup) {
       try {
         const found = await base44.functions.invoke("supabaseProperties", {
           action: "get_by_url",
           url: lookup,
         });
-        const existing = found.data?.property;
-        if (existing?.id) {
-          sbId = String(existing.id);
-          const res = await base44.functions.invoke("supabaseProperties", {
-            action: "update",
-            id: sbId,
-            data: imagePayload,
-          });
-          if (res.data?.error) throw new Error(res.data.error);
-          propertyRow = res.data?.property || null;
-        }
+        const existing = found.data?.property || found?.property;
+        if (existing?.id != null) return String(existing.id);
       } catch {
-        // fall through to create
+        /* continue */
       }
     }
-
-    if (!sbId) {
-      const createData = {
-        property_name: seed.property_name || seed.name,
-        market: seed.market || seed.destination,
-        listing_url: lookup || null,
-        address: seed.address || seed.location_full || null,
-        bedrooms: seed.bedrooms ?? null,
-        bathrooms: seed.bathrooms ?? null,
-        sleeps: seed.sleeps ?? seed.occupancy ?? null,
-        property_type: seed.property_type || seed.house_type || null,
-        status: seed.status || "active",
-        partner_name: seed.partner_name || null,
-        partner_id: seed.partner_id || null,
-        portal_visible: seed.portal_visible ?? true,
-        onboarding_status: seed.onboarding_status || "complete",
-        photography_status: seed.photography_status || "approved",
-        excerpt: seed.excerpt || seed.short_summary || null,
-        text: seed.text || seed.description || null,
-        unique_feature: seed.unique_feature || seed.unique_features || null,
-        internal_notes: seed.internal_notes || null,
-        photo_urls: urls,
-        ...imagePayload,
-      };
-      const res = await base44.functions.invoke("supabaseProperties", {
-        action: "create",
-        data: createData,
-      });
-      if (res.data?.error) throw new Error(res.data.error);
-      propertyRow = res.data?.property || null;
-      sbId = propertyRow?.id != null ? String(propertyRow.id) : null;
-    }
+    return sbId;
   }
 
-  // Mirror onto Base44 Property so portal gallery + public images stay aligned.
-  // Remap photo_alt_texts by URL so reorder/delete keeps alts attached to the right image.
+  // 1) Write public gallery row (best-effort — never block Neon/cms write).
+  try {
+    if (sbId) {
+      try {
+        propertyRow = await updateSb(sbId);
+      } catch (firstErr) {
+        // Stale portal ids (e.g. source_id 1269 vs canonical row 521) — resolve + retry.
+        const resolved = await resolveSbId();
+        if (resolved && resolved !== String(sbId)) {
+          sbId = resolved;
+          propertyRow = await updateSb(sbId);
+        } else {
+          throw firstErr;
+        }
+      }
+    } else {
+      sbId = await resolveSbId();
+      if (sbId) {
+        propertyRow = await updateSb(sbId);
+      } else {
+        const createData = {
+          property_name: seed.property_name || seed.name,
+          market: seed.market || seed.destination,
+          listing_url: lookup || null,
+          address: seed.address || seed.location_full || null,
+          bedrooms: seed.bedrooms ?? null,
+          bathrooms: seed.bathrooms ?? null,
+          sleeps: seed.sleeps ?? seed.occupancy ?? null,
+          property_type: seed.property_type || seed.house_type || null,
+          status: seed.status || "active",
+          partner_name: seed.partner_name || null,
+          partner_id: seed.partner_id || null,
+          portal_visible: seed.portal_visible ?? true,
+          onboarding_status: seed.onboarding_status || "complete",
+          photography_status: seed.photography_status || "approved",
+          excerpt: seed.excerpt || seed.short_summary || null,
+          text: seed.text || seed.description || null,
+          unique_feature: seed.unique_feature || seed.unique_features || null,
+          internal_notes: seed.internal_notes || null,
+          photo_urls: urls,
+          ...imagePayload,
+        };
+        const res = await base44.functions.invoke("supabaseProperties", {
+          action: "create",
+          data: createData,
+        });
+        const err = invokeError(res);
+        if (err) throw new Error(typeof err === "string" ? err : "create failed");
+        propertyRow = res.data?.property || res?.property || null;
+        sbId = propertyRow?.id != null ? String(propertyRow.id) : null;
+      }
+    }
+    if (propertyRow?.id != null) sbId = String(propertyRow.id);
+  } catch (e) {
+    console.warn(
+      "[syncPropertyGalleryImages] supabase gallery write failed (continuing to cms):",
+      e?.message || e
+    );
+  }
+
+  // 2) Mirror onto Base44 Property (portal entity).
   if (propertyId) {
-    let existingUrls = [];
-    let existingAlts = [];
     try {
-      const prop = await base44.entities.Property.get(propertyId);
-      existingUrls = Array.isArray(prop?.photo_urls) ? prop.photo_urls : [];
-      existingAlts = Array.isArray(prop?.photo_alt_texts) ? prop.photo_alt_texts : [];
-    } catch {
-      /* new / missing entity */
-    }
-    const altByUrl = new Map();
-    existingUrls.forEach((u, i) => {
-      const alt = String(existingAlts[i] || "").trim();
-      if (u && alt) altByUrl.set(u, alt);
-    });
-    const remappedAlts = urls.map((u) => altByUrl.get(u) || "");
+      let existingUrls = [];
+      let existingAlts = [];
+      try {
+        const prop = await base44.entities.Property.get(propertyId);
+        existingUrls = Array.isArray(prop?.photo_urls) ? prop.photo_urls : [];
+        existingAlts = Array.isArray(prop?.photo_alt_texts) ? prop.photo_alt_texts : [];
+      } catch {
+        /* new / missing entity */
+      }
+      const altByUrl = new Map();
+      existingUrls.forEach((u, i) => {
+        const alt = String(existingAlts[i] || "").trim();
+        if (u && alt) altByUrl.set(u, alt);
+      });
+      const remappedAlts = urls.map((u) => altByUrl.get(u) || "");
 
-    const patch = { photo_urls: urls, photo_alt_texts: remappedAlts };
-    if (sbId) patch.supabase_property_id = String(sbId);
-    await base44.entities.Property.update(propertyId, patch);
+      const patch = { photo_urls: urls, photo_alt_texts: remappedAlts };
+      if (sbId) patch.supabase_property_id = String(sbId);
+      await base44.entities.Property.update(propertyId, patch);
 
-    // Fill any empty alt slots (new uploads, etc.)
-    if (remappedAlts.some((a) => !String(a || "").trim()) && urls.length) {
-      base44.functions
-        .invoke("generatePropertyAltText", { property_id: propertyId, use_vision: false })
-        .catch((e) => console.warn("[syncPropertyGalleryImages] alt ensure failed", e?.message || e));
+      if (remappedAlts.some((a) => !String(a || "").trim()) && urls.length) {
+        base44.functions
+          .invoke("generatePropertyAltText", { property_id: propertyId, use_vision: false })
+          .catch((e) => console.warn("[syncPropertyGalleryImages] alt ensure failed", e?.message || e));
+      }
+    } catch (e) {
+      console.warn("[syncPropertyGalleryImages] Property entity update failed:", e?.message || e);
     }
   }
 
-  // Neon cms.properties is what the live site reads — write order there directly.
+  // 3) Neon cms.properties — source of truth for the live site. Always attempt.
   const cmsIds = [
     propertyId ? `base44:${propertyId}` : null,
     sbId ? `supabase:${sbId}` : null,
+    // Also try legacy/stale ids so twin rows stay aligned.
+    supabasePropertyId && String(supabasePropertyId) !== String(sbId)
+      ? `supabase:${supabasePropertyId}`
+      : null,
     sbId || null,
     propertyId || null,
   ].filter(Boolean);
@@ -167,13 +212,19 @@ export async function syncPropertyGalleryImages({
     property_image: urls[0] || null,
     photo_count: String(urls.length),
   };
+  const updatedCms = new Set();
   for (const cmsId of cmsIds) {
+    if (updatedCms.has(cmsId)) continue;
     try {
       const res = await cms.update("properties", cmsId, galleryPatch);
-      if (!res?.error) break;
+      if (!res?.error) updatedCms.add(cmsId);
+      else console.warn("[syncPropertyGalleryImages] cms update error", cmsId, res.error);
     } catch (e) {
       console.warn("[syncPropertyGalleryImages] cms gallery sync failed", cmsId, e?.message || e);
     }
+  }
+  if (updatedCms.size === 0) {
+    throw new Error("Gallery order could not be saved to Neon cms.properties");
   }
 
   return {

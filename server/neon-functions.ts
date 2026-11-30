@@ -736,10 +736,13 @@ async function handleSupabaseProperties(res: any, body: any) {
       if (!record.photo_count) record.photo_count = String(imageList.length);
     }
     if (!Object.keys(record).length) return json(res, 400, { error: "No updatable fields" });
+    // Match canonical id/row_id, legacy source_id (portal often stores the old
+    // numeric id), or listing URL — otherwise gallery reorder 404s and never
+    // reaches cms.properties.
     const update = buildUpdate(
       "supabase.propertiesbase44",
       record,
-      "id = $1 OR row_id::text = $1 OR url = $2 OR vrm_url = $2",
+      "id = $1 OR row_id::text = $1 OR source_id::text = $1 OR url = $2 OR vrm_url = $2",
       [String(id || ""), String(url || "")]
     );
     const { rows } = await pool.query(update.sql, update.params);
