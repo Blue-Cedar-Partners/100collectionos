@@ -10,6 +10,43 @@ function asString(value: unknown) {
   return s || null;
 }
 
+/** Ordered gallery URLs from images / photo_urls / vrm_images (string[], JSON string, or {url}[]). */
+function asPhotoList(value: unknown): string[] | null {
+  if (value == null) return null;
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    if (!trimmed) return [];
+    if (trimmed.startsWith("[") || trimmed.startsWith("{")) {
+      try {
+        return asPhotoList(JSON.parse(trimmed));
+      } catch {
+        return [trimmed];
+      }
+    }
+    return [trimmed];
+  }
+  if (Array.isArray(value)) {
+    const out: string[] = [];
+    const seen = new Set<string>();
+    for (const item of value) {
+      let url = "";
+      if (typeof item === "string") url = item.trim();
+      else if (item && typeof item === "object") {
+        url = String(
+          (item as { url?: unknown; src?: unknown }).url ||
+            (item as { src?: unknown }).src ||
+            ""
+        ).trim();
+      }
+      if (!url || seen.has(url)) continue;
+      seen.add(url);
+      out.push(url);
+    }
+    return out;
+  }
+  return null;
+}
+
 function asBool(value: unknown) {
   if (value === true || value === "true") return true;
   if (value === false || value === "false") return false;
@@ -129,6 +166,31 @@ export async function syncPropertyRecordToCms(
   if (source.partner_sort_order != null && source.partner_sort_order !== "") {
     const order = Number(source.partner_sort_order);
     if (Number.isFinite(order)) patch.partner_sort_order = order;
+  }
+
+  // Gallery order for the public site (cms.properties.images is authoritative).
+  // Prefer the field the caller actually sent so reorder/delete persists.
+  let gallery: string[] | null = null;
+  if (source.images !== undefined) gallery = asPhotoList(source.images);
+  else if (source.photo_urls !== undefined) gallery = asPhotoList(source.photo_urls);
+  else if (source.vrm_images !== undefined) gallery = asPhotoList(source.vrm_images);
+  // Full public rows always include `images` (often []); if empty, fall back to photo_urls.
+  if (gallery && gallery.length === 0 && source.photo_urls !== undefined) {
+    const fromPhotos = asPhotoList(source.photo_urls);
+    if (fromPhotos && fromPhotos.length) gallery = fromPhotos;
+  }
+  if (gallery) {
+    patch.images = gallery;
+    patch.vrm_images = gallery;
+    patch.photo_urls = gallery;
+    patch.property_image = gallery[0] || null;
+    patch.photo_count = String(gallery.length);
+  }
+  if (source.photo_alt_texts !== undefined) {
+    const alts = Array.isArray(source.photo_alt_texts)
+      ? source.photo_alt_texts.map((a) => String(a ?? ""))
+      : asPhotoList(source.photo_alt_texts) || [];
+    patch.photo_alt_texts = alts;
   }
 
   const pool = getNeonPool();

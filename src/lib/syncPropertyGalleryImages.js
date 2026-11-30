@@ -1,7 +1,9 @@
 import { base44 } from "@/api/base44Client";
+import { cms } from "@/lib/cms";
 
 /**
- * Keep Property.photo_urls and propertiesbase44.images in sync.
+ * Keep Property.photo_urls, propertiesbase44.images, and cms.properties
+ * galleries in sync (order matters for the public site).
  * Creates/links the public Supabase row when supabase_property_id is missing.
  * Prefer durable blob URLs in `images` (from /api/blob/upload or ingest).
  */
@@ -148,6 +150,29 @@ export async function syncPropertyGalleryImages({
       base44.functions
         .invoke("generatePropertyAltText", { property_id: propertyId, use_vision: false })
         .catch((e) => console.warn("[syncPropertyGalleryImages] alt ensure failed", e?.message || e));
+    }
+  }
+
+  // Neon cms.properties is what the live site reads — write order there directly.
+  const cmsIds = [
+    propertyId ? `base44:${propertyId}` : null,
+    sbId ? `supabase:${sbId}` : null,
+    sbId || null,
+    propertyId || null,
+  ].filter(Boolean);
+  const galleryPatch = {
+    images: urls,
+    vrm_images: urls,
+    photo_urls: urls,
+    property_image: urls[0] || null,
+    photo_count: String(urls.length),
+  };
+  for (const cmsId of cmsIds) {
+    try {
+      const res = await cms.update("properties", cmsId, galleryPatch);
+      if (!res?.error) break;
+    } catch (e) {
+      console.warn("[syncPropertyGalleryImages] cms gallery sync failed", cmsId, e?.message || e);
     }
   }
 
