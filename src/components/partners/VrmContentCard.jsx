@@ -135,8 +135,19 @@ export default function VrmContentCard({ partnerName }) {
 
   if (!vrm) return null;
 
-  const destinationUrl = vrm.first_destination_slug
-    ? `https://the100collection.com/destinations/${vrm.first_destination_slug}`
+  const PUBLIC_SITE = "https://theonehundredcollection.com";
+  const destSlugs = [
+    ...(Array.isArray(vrm.destination_slugs) ? vrm.destination_slugs : []),
+    vrm.first_destination_slug,
+  ]
+    .map((s) => String(s || "").trim())
+    .filter(Boolean)
+    .filter((s, i, arr) => arr.indexOf(s) === i);
+  const primaryDest = destSlugs[0] || null;
+  const destinationUrl = primaryDest
+    ? vrm.slug
+      ? `${PUBLIC_SITE}/destinations/${primaryDest}/${vrm.slug}`
+      : `${PUBLIC_SITE}/destinations/${primaryDest}`
     : null;
 
   return (
@@ -151,7 +162,7 @@ export default function VrmContentCard({ partnerName }) {
               href={destinationUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="text-xs text-blue-500 hover:underline flex items-center gap-1"
+              className="text-xs text-[#A68B4B] hover:underline flex items-center gap-1"
             >
               View live page <ExternalLink className="w-3 h-3" />
             </a>
@@ -166,6 +177,22 @@ export default function VrmContentCard({ partnerName }) {
           </Button>
         </div>
       </div>
+      {destSlugs.length > 0 && (
+        <div className="flex flex-wrap gap-2 mb-3">
+          {destSlugs.map((slug) => (
+            <a
+              key={slug}
+              href={`${PUBLIC_SITE}/destinations/${slug}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-md bg-slate-50 border border-slate-200 text-slate-600 hover:text-[#A68B4B] hover:border-[#C9A96E]/
+            >
+              /destinations/{slug}
+              <ExternalLink className="w-3 h-3" />
+            </a>
+          ))}
+        </div>
+      )}
       <p className="text-xs text-gray-500 mb-4">
         Hero image and market description for the public destination page. Partner name, title, logo,
         and bio are edited above in Partner Profile & Branding.

@@ -31,6 +31,7 @@ import SendActivationEmailModal from "../components/partners/SendActivationEmail
 import SendSubscriptionInvoiceModal from "../components/partners/SendSubscriptionInvoiceModal";
 import SendLicenseSubscriptionModal from "../components/partners/SendLicenseSubscriptionModal";
 import ParentPartnerBar from "../components/partners/ParentPartnerBar";
+import PartnerDestinationLinks from "../components/partners/PartnerDestinationLinks";
 import RenderErrorBoundary from "../components/shared/RenderErrorBoundary";
 import { format } from "date-fns";
 import { Loader2, Zap } from "lucide-react";
@@ -606,6 +607,13 @@ export default function PartnerDetail() {
               </a>
             )}
           </div>
+          <PartnerDestinationLinks
+            partnerName={partner.partner_name}
+            market={partner.market}
+            properties={properties}
+            compact
+            className="mt-1.5"
+          />
         </div>
         {(() => {
           const totalCredits = stripeData?.property_credits ?? 0;

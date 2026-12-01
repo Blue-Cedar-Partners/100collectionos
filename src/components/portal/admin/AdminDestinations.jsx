@@ -142,12 +142,27 @@ function DestinationContentPanel({ destination, linkedPartners = [] }) {
 
   useEffect(() => {
     if (!destination) return;
+    const listToCsv = (value) => {
+      if (Array.isArray(value)) return value.map((v) => String(v || "").trim()).filter(Boolean).join(", ");
+      if (typeof value === "string") return value;
+      return "";
+    };
+    const sliderToLines = (value) => {
+      if (!Array.isArray(value)) return "";
+      return value
+        .map((s) => (typeof s === "string" ? s : s?.url || s?.src || ""))
+        .map((s) => String(s || "").trim())
+        .filter(Boolean)
+        .join("\n");
+    };
     const months = Array.isArray(destination.months)
       ? destination.months.join(", ")
       : typeof destination.months === "string"
         ? destination.months
         : "";
     setForm({
+      name: destination.name || "",
+      slug: destination.slug || slugify(destination.name) || "",
       title: destination.title || destination.name || "",
       seo_title: destination.seo_title || "",
       seo_description: destination.seo_description || "",
@@ -158,34 +173,74 @@ function DestinationContentPanel({ destination, linkedPartners = [] }) {
       states: destination.states || "",
       season_info: destination.season_info || "",
       months,
+      category_titles: listToCsv(destination.category_titles),
+      destination_type_titles: listToCsv(destination.destination_type_titles),
+      experience_titles: listToCsv(destination.experience_titles),
       temporary_vrm_url: destination.temporary_vrm_url || "",
       video_url: destination.video_url || "",
       mux_playback_id: destination.mux_playback_id || linkedVrm?.mux_playback_id || "",
-      destination_not_on: !!destination.destination_not_on,
-      location_lat: destination.location_lat ?? "",
-      location_lng: destination.location_lng ?? "",
+      // Neon: true = onboarded/public (null treated as public on the live site).
+      destination_not_on: destination.destination_not_on !== false,
+      location_lat: destination.location_lat ?? destination.latitude ?? "",
+      location_lng: destination.location_lng ?? destination.longitude ?? "",
       main_image_url: destination.main_image_url || "",
       main_image_alt: destination.main_image_alt || "",
       map_image_url: destination.map_image_url || "",
       footer_image_url: destination.footer_image_url || "",
+      slider_images: sliderToLines(destination.slider_images_json),
       body_text: destination.body_text || "",
     });
   }, [destination, linkedVrm?.mux_playback_id]);
 
   const saveMutation = useMutation({
     mutationFn: async (payload) => {
-      const months = String(payload.months || "")
-        .split(",")
-        .map((m) => m.trim())
+      const csvToList = (value) =>
+        String(value || "")
+          .split(",")
+          .map((m) => m.trim())
+          .filter(Boolean);
+      const months = csvToList(payload.months);
+      const category_titles = csvToList(payload.category_titles);
+      const destination_type_titles = csvToList(payload.destination_type_titles);
+      const experience_titles = csvToList(payload.experience_titles);
+      const slider_images_json = String(payload.slider_images || "")
+        .split(/[\n,]+/)
+        .map((s) => s.trim())
         .filter(Boolean);
       const muxId = String(payload.mux_playback_id || "").trim() || null;
+      const lat =
+        payload.location_lat === "" || payload.location_lat == null
+          ? null
+          : Number(payload.location_lat);
+      const lng =
+        payload.location_lng === "" || payload.location_lng == null
+          ? null
+          : Number(payload.location_lng);
+      const nextSlug = slugify(payload.slug || payload.name) || destination.slug;
+      const {
+        slider_images: _sliderLines,
+        category_titles: _cats,
+        destination_type_titles: _dtypes,
+        experience_titles: _exps,
+        ...rest
+      } = payload;
       const res = await cms.update("destinations", destination.id, {
-        ...payload,
+        ...rest,
+        name: String(payload.name || "").trim() || destination.name,
+        slug: nextSlug,
         months,
+        category_titles,
+        destination_type_titles,
+        experience_titles,
+        slider_images_json,
         mux_playback_id: muxId,
         main_image_alt: String(payload.main_image_alt || "").trim() || null,
-        location_lat: payload.location_lat === "" ? null : Number(payload.location_lat),
-        location_lng: payload.location_lng === "" ? null : Number(payload.location_lng),
+        destination_not_on: !!payload.destination_not_on,
+        location_lat: lat,
+        location_lng: lng,
+        // Keep map geocode columns aligned with content lat/lng when set here.
+        latitude: lat,
+        longitude: lng,
         source: destination.source ? `${destination.source}` : "portal",
       });
       if (res?.error) throw new Error(res.error);
@@ -223,9 +278,10 @@ function DestinationContentPanel({ destination, linkedPartners = [] }) {
   }
 
   const set = (key) => (value) => setForm((f) => ({ ...f, [key]: value }));
-  const sliderUrls = Array.isArray(destination.slider_images_json)
-    ? destination.slider_images_json.map((s) => (typeof s === "string" ? s : s?.url)).filter(Boolean)
-    : [];
+  const sliderUrls = String(form.slider_images || "")
+    .split(/[\n,]+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
 
   return (
     <div className="space-y-4">
@@ -253,6 +309,32 @@ function DestinationContentPanel({ destination, linkedPartners = [] }) {
         </Button>
       </div>
 
+      <div className="rounded-lg border border-slate-200 bg-white p-3 space-y-3">
+        <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-slate-500">
+          <MapPin className="w-3.5 h-3.5" /> Identity
+        </div>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          <EditableField label="Name" value={form.name} onChange={set("name")} />
+          <EditableField
+            label="Slug"
+            value={form.slug}
+            onChange={set("slug")}
+            placeholder="url-slug"
+          />
+        </div>
+        <EditableField label="Title" value={form.title} onChange={set("title")} />
+        <div className="flex items-center gap-2 pt-1">
+          <Switch
+            checked={!!form.destination_not_on}
+            onCheckedChange={(v) => setForm((f) => ({ ...f, destination_not_on: v }))}
+          />
+          <span className="text-xs text-slate-600">
+            Published on public site{" "}
+            <span className="text-slate-400">(destination_not_on)</span>
+          </span>
+        </div>
+      </div>
+
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <div className="rounded-lg border border-slate-200 bg-white p-3 space-y-3">
           <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-slate-500">
@@ -271,7 +353,6 @@ function DestinationContentPanel({ destination, linkedPartners = [] }) {
           <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-slate-500">
             <FileText className="w-3.5 h-3.5" /> Page copy
           </div>
-          <EditableField label="Title" value={form.title} onChange={set("title")} />
           <EditableField
             label="Short description"
             value={form.short_description}
@@ -307,13 +388,54 @@ function DestinationContentPanel({ destination, linkedPartners = [] }) {
             onChange={set("temporary_vrm_url")}
           />
           <EditableField label="Video URL" value={form.video_url} onChange={set("video_url")} />
-          <div className="flex items-center gap-2 pt-1">
-            <Switch
-              checked={!!form.destination_not_on}
-              onCheckedChange={(v) => setForm((f) => ({ ...f, destination_not_on: v }))}
-            />
-            <span className="text-xs text-slate-600">Hide from destination listings</span>
-          </div>
+        </div>
+      </div>
+
+      <div className="rounded-lg border border-slate-200 bg-white p-3 space-y-3">
+        <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+          Taxonomies
+        </div>
+        <p className="text-xs text-slate-400">Comma-separated titles stored on the destination row.</p>
+        <EditableField
+          label="Category titles"
+          value={form.category_titles}
+          onChange={set("category_titles")}
+          placeholder="Beach, Mountain"
+        />
+        <EditableField
+          label="Destination type titles"
+          value={form.destination_type_titles}
+          onChange={set("destination_type_titles")}
+          placeholder="Coastal, Lake"
+        />
+        <EditableField
+          label="Experience titles"
+          value={form.experience_titles}
+          onChange={set("experience_titles")}
+          placeholder="Family, Adventure"
+        />
+      </div>
+
+      <div className="rounded-lg border border-slate-200 bg-white p-3 space-y-3">
+        <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-slate-500">
+          <LocateFixed className="w-3.5 h-3.5" /> Coordinates
+        </div>
+        <p className="text-xs text-slate-400">
+          Manual lat/lng (also updated by Map coordinates geocode below). Writes location_lat/lng and latitude/longitude.
+        </p>
+        <div className="grid grid-cols-2 gap-2">
+          <EditableField
+            label="Latitude"
+            value={form.location_lat}
+            onChange={set("location_lat")}
+            placeholder="35.123"
+          />
+          <EditableField
+            label="Longitude"
+            value={form.location_lng}
+            onChange={set("location_lng")}
+            placeholder="-83.456"
+          />
         </div>
       </div>
 
@@ -360,20 +482,29 @@ function DestinationContentPanel({ destination, linkedPartners = [] }) {
             label="Main image alt text"
             value={form.main_image_alt}
             onChange={set("main_image_alt")}
-            placeholder={`${(form.title || destination?.name || "Destination").trim()} Vacation Rentals`}
+            placeholder={`${(form.title || form.name || destination?.name || "Destination").trim()} Vacation Rentals`}
           />
           <p className="text-[11px] text-slate-400 md:col-span-2 -mt-1">
-            Leave blank to use the image’s existing alt text, or “{(form.title || destination?.name || "Destination").trim()} Vacation Rentals”.
+            Leave blank to use the image’s existing alt text, or “
+            {(form.title || form.name || destination?.name || "Destination").trim()} Vacation Rentals”.
           </p>
           <EditableField label="Map image URL" value={form.map_image_url} onChange={set("map_image_url")} />
           <EditableField label="Footer image URL" value={form.footer_image_url} onChange={set("footer_image_url")} />
         </div>
+        <EditableField
+          label="Slider image URLs"
+          value={form.slider_images}
+          onChange={set("slider_images")}
+          multiline
+          placeholder={"https://…/image-1.jpg\nhttps://…/image-2.jpg"}
+        />
+        <p className="text-[11px] text-slate-400 -mt-1">One URL per line (saved to slider_images_json).</p>
         <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
           <DestinationImage url={form.main_image_url} label="Main image" alt={form.main_image_alt} />
           <DestinationImage url={form.map_image_url} label="Map image" />
           <DestinationImage url={form.footer_image_url} label="Footer image" />
-          {sliderUrls.slice(0, 5).map((url, i) => (
-            <DestinationImage key={url} url={url} label={`Slider ${i + 1}`} />
+          {sliderUrls.slice(0, 8).map((url, i) => (
+            <DestinationImage key={`${url}-${i}`} url={url} label={`Slider ${i + 1}`} />
           ))}
         </div>
       </div>
@@ -388,6 +519,21 @@ function DestinationContentPanel({ destination, linkedPartners = [] }) {
           className="text-sm"
         />
         <p className="text-xs text-slate-400">Separate paragraphs with a blank line.</p>
+      </div>
+
+      <div className="rounded-lg border border-dashed border-slate-200 bg-slate-50/80 p-3 space-y-2">
+        <div className="text-xs font-semibold uppercase tracking-wide text-slate-400">System (read-only)</div>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-x-4 gap-y-2">
+          <MetaField label="Neon id" value={destination.id} />
+          <MetaField label="Source" value={destination.source} />
+          <MetaField label="Base44 destination id" value={destination.base44_destination_id} />
+          <MetaField label="Supabase destination id" value={destination.supabase_destination_id} />
+          <MetaField label="Sanity id" value={destination.sanity_id} />
+          <MetaField
+            label="Created"
+            value={destination.created_at ? new Date(destination.created_at).toLocaleString() : null}
+          />
+        </div>
       </div>
     </div>
   );

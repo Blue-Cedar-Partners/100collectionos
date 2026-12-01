@@ -4,6 +4,7 @@ import StatusBadge from "../shared/StatusBadge";
 import StatCard from "../shared/StatCard";
 import VrmContentCard from "./VrmContentCard";
 import PartnerProfileAdminCard from "./PartnerProfileAdminCard";
+import PartnerDestinationLinks from "./PartnerDestinationLinks";
 import { format } from "date-fns";
 
 export default function PartnerOverviewTab({
@@ -151,6 +152,12 @@ export default function PartnerOverviewTab({
           </div>
         )}
       </div>
+
+      <PartnerDestinationLinks
+        partnerName={partner.partner_name}
+        market={partner.market}
+        properties={properties}
+      />
 
       {/* Public profile / branding — defaults from primary owner */}
       <PartnerProfileAdminCard partner={partner} partnerId={partnerId} />
