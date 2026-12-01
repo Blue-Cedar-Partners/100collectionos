@@ -456,6 +456,30 @@ async function persistFiltered(
     );
   }
 
+  // Neon cms.properties is SoT — keep filtered amenities / pet flags there too.
+  try {
+    const { syncPropertyRecordToCms } = await import("./sync-property-to-cms.js");
+    await syncPropertyRecordToCms(
+      {
+        id: baseId || String(row.id),
+        filtered_amenities: amenities,
+        pet_policy_url: petPolicyUrl,
+        pet_friendly: amenities.includes("pet_friendly") ? true : undefined,
+        listing_url: row.vrm_url || row.url,
+        vrm_url: row.vrm_url || row.url,
+        supabase_property_id: String(row.id),
+        partner_name: row.partner_name,
+        property_name: row.name,
+      },
+      {
+        base44Id: baseId || null,
+        supabaseId: String(row.id),
+      }
+    );
+  } catch (e: any) {
+    console.warn("[filteredAmenities] cms sync failed:", e?.message || e);
+  }
+
   if (mirrorRemote && rows[0] && hasRemoteSupabase()) {
     try {
       await mirrorPropertiesbase44ToRemote({

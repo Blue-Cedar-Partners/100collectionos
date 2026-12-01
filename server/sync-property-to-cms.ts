@@ -270,6 +270,32 @@ export async function syncPropertyRecordToCms(
   if (source.archived_by_user_id !== undefined) {
     patch.archived_by_user_id = asString(source.archived_by_user_id);
   }
+  if (source.offboarding_status !== undefined) {
+    patch.offboarding_status = asString(source.offboarding_status);
+  }
+  if (source.offboarding_reason !== undefined) {
+    patch.offboarding_reason = asString(source.offboarding_reason);
+  }
+  if (source.offboarding_initiated_at !== undefined) {
+    patch.offboarding_initiated_at = source.offboarding_initiated_at || null;
+  }
+  if (source.offboarding_initiated_by !== undefined) {
+    patch.offboarding_initiated_by = asString(source.offboarding_initiated_by);
+  }
+  if (source.offboarding_approved_at !== undefined) {
+    patch.offboarding_approved_at = source.offboarding_approved_at || null;
+  }
+  if (source.offboarding_approved_by !== undefined) {
+    patch.offboarding_approved_by = asString(source.offboarding_approved_by);
+  }
+  if (source.termination_date !== undefined) {
+    patch.termination_date = asString(source.termination_date);
+  }
+  if (source.photo_alt_texts !== undefined) {
+    patch.photo_alt_texts = Array.isArray(source.photo_alt_texts)
+      ? source.photo_alt_texts.map((a: unknown) => String(a ?? ""))
+      : asPhotoList(source.photo_alt_texts) || [];
+  }
 
   // Taxonomies / amenities
   if (source.amenities !== undefined) {

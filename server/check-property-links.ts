@@ -119,6 +119,21 @@ export async function handleCheckPropertyLinks(req: any, res: any, body: any) {
        WHERE id = $1`,
       [row.id, status, ok ? "true" : "false", checkedAt, probe.error, probe.finalUrl]
     );
+    // Mirror link-check metadata onto Neon cms.properties SoT.
+    await pool.query(
+      `UPDATE cms.properties
+       SET last_page_check_status = $2,
+           last_page_check_ok = $3,
+           last_page_check_at = $4,
+           last_page_check_error = $5,
+           last_page_check_final_url = $6,
+           updated_at = NOW()
+       WHERE id = $1
+          OR id = 'supabase:' || $1
+          OR supabase_property_id = $1
+          OR row_id::text = $1`,
+      [String(row.id), status, ok, checkedAt, probe.error, probe.finalUrl]
+    );
     return {
       id: String(row.id),
       name: row.name,

@@ -139,6 +139,13 @@ export async function handleSyncDestinationToSupabase(req: any, res: any, body: 
     if (!destinationId) return json(res, 400, { error: "destinationId required" });
     const dest = await loadDestination(String(destinationId), body?.data || null);
     if (!dest?.name) return json(res, 404, { error: "Destination not found" });
+    // Neon cms.destinations is SoT for public destination pages.
+    try {
+      const { syncDestinationRecordToCms } = await import("./sync-destination-to-cms.js");
+      await syncDestinationRecordToCms(dest, { base44Id: dest.id });
+    } catch (e: any) {
+      console.warn("[syncDestinationToSupabase] cms sync failed:", e?.message || e);
+    }
     const result = await upsertRemoteDestination(dest);
     return json(res, 200, { id: dest.id, name: dest.name, ...result });
   }
@@ -150,9 +157,19 @@ export async function handleSyncDestinationToSupabase(req: any, res: any, body: 
     );
     const results: any[] = [];
     const errors: any[] = [];
+    const { syncDestinationRecordToCms } = await import("./sync-destination-to-cms.js");
     for (const row of rows) {
       const dest = destRecord(row);
       try {
+        try {
+          await syncDestinationRecordToCms(dest, { base44Id: dest.id });
+        } catch (cmsErr: any) {
+          console.warn(
+            "[syncDestinationToSupabase] cms backfill failed:",
+            dest.id,
+            cmsErr?.message || cmsErr
+          );
+        }
         results.push({ id: dest.id, name: dest.name, ...(await upsertRemoteDestination(dest)) });
       } catch (e: any) {
         errors.push({ id: dest.id, name: dest.name, error: e?.message || String(e) });

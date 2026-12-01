@@ -160,6 +160,24 @@ export async function ensurePropertyAltTexts(
         }),
       ]
     );
+    // Neon cms.properties is SoT for public galleries / alt text.
+    try {
+      const { syncPropertyRecordToCms } = await import("./sync-property-to-cms.js");
+      await syncPropertyRecordToCms(
+        {
+          ...row.data,
+          id: row.id,
+          photo_urls: photoUrls,
+          photo_alt_texts: alts,
+        },
+        {
+          base44Id: row.id,
+          supabaseId: row.data?.supabase_property_id || null,
+        }
+      );
+    } catch (e: any) {
+      console.warn("[generatePropertyAltText] cms sync failed:", e?.message || e);
+    }
   }
 
   return {

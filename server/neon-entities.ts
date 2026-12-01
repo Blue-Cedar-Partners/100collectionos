@@ -152,7 +152,32 @@ export async function handleNeonEntity(req: any, res: any, entityName: string, r
            RETURNING *`,
           [id, item.created_by || null, item.created_by_id || null, !!item.is_sample, JSON.stringify(data)]
         );
-        created.push(toRecord(rows[0]));
+        const record = toRecord(rows[0]);
+        created.push(record);
+        if (entityName === "Property") {
+          try {
+            const { syncPropertyRecordToCms } = await import("./sync-property-to-cms.js");
+            await syncPropertyRecordToCms(record, { base44Id: record.id });
+          } catch (error: any) {
+            console.warn("[neon-entities] Property bulk create → cms failed:", error?.message || error);
+          }
+        }
+        if (entityName === "Destination") {
+          try {
+            const { syncDestinationRecordToCms } = await import("./sync-destination-to-cms.js");
+            await syncDestinationRecordToCms(record, { base44Id: record.id });
+          } catch (error: any) {
+            console.warn("[neon-entities] Destination bulk create → cms failed:", error?.message || error);
+          }
+        }
+        if (entityName === "PartnerProfile") {
+          try {
+            const { syncPartnerProfileRecordToVrms } = await import("./sync-partner-profile-to-vrms.js");
+            await syncPartnerProfileRecordToVrms(record);
+          } catch (error: any) {
+            console.warn("[neon-entities] PartnerProfile bulk create → cms.vrms failed:", error?.message || error);
+          }
+        }
       }
       return json(res, 200, created);
     }
@@ -194,6 +219,14 @@ export async function handleNeonEntity(req: any, res: any, entityName: string, r
           console.warn("[neon-entities] Destination create → cms sync failed:", error?.message || error);
         }
       }
+      if (entityName === "PartnerProfile") {
+        try {
+          const { syncPartnerProfileRecordToVrms } = await import("./sync-partner-profile-to-vrms.js");
+          await syncPartnerProfileRecordToVrms(record);
+        } catch (error: any) {
+          console.warn("[neon-entities] PartnerProfile create → cms.vrms failed:", error?.message || error);
+        }
+      }
       return json(res, 200, record);
     }
 
@@ -209,7 +242,33 @@ export async function handleNeonEntity(req: any, res: any, entityName: string, r
            RETURNING *`,
           [item.id, JSON.stringify(item)]
         );
-        if (rows[0]) updated.push(toRecord(rows[0]));
+        if (!rows[0]) continue;
+        const record = toRecord(rows[0]);
+        updated.push(record);
+        if (entityName === "Property") {
+          try {
+            const { syncPropertyRecordToCms } = await import("./sync-property-to-cms.js");
+            await syncPropertyRecordToCms(record, { base44Id: record.id });
+          } catch (error: any) {
+            console.warn("[neon-entities] Property bulk update → cms failed:", error?.message || error);
+          }
+        }
+        if (entityName === "Destination") {
+          try {
+            const { syncDestinationRecordToCms } = await import("./sync-destination-to-cms.js");
+            await syncDestinationRecordToCms(record, { base44Id: record.id });
+          } catch (error: any) {
+            console.warn("[neon-entities] Destination bulk update → cms failed:", error?.message || error);
+          }
+        }
+        if (entityName === "PartnerProfile") {
+          try {
+            const { syncPartnerProfileRecordToVrms } = await import("./sync-partner-profile-to-vrms.js");
+            await syncPartnerProfileRecordToVrms(record);
+          } catch (error: any) {
+            console.warn("[neon-entities] PartnerProfile bulk update → cms.vrms failed:", error?.message || error);
+          }
+        }
       }
       return json(res, 200, updated);
     }
@@ -260,6 +319,14 @@ export async function handleNeonEntity(req: any, res: any, entityName: string, r
           console.warn("[neon-entities] Destination update → cms sync failed:", error?.message || error);
         }
       }
+      if (entityName === "PartnerProfile") {
+        try {
+          const { syncPartnerProfileRecordToVrms } = await import("./sync-partner-profile-to-vrms.js");
+          await syncPartnerProfileRecordToVrms(record);
+        } catch (error: any) {
+          console.warn("[neon-entities] PartnerProfile update → cms.vrms failed:", error?.message || error);
+        }
+      }
       return json(res, 200, record);
     }
 
@@ -271,6 +338,28 @@ export async function handleNeonEntity(req: any, res: any, entityName: string, r
           await deleteJobPostingFromSupabase(rest);
         } catch (error: any) {
           console.warn("[neon-entities] JobPosting delete sync failed:", error?.message || error);
+        }
+      }
+      if (entityName === "Property") {
+        try {
+          await pool.query(
+            `DELETE FROM cms.properties
+             WHERE id = $1 OR id = 'base44:' || $1 OR base44_property_id = $1`,
+            [rest]
+          );
+        } catch (error: any) {
+          console.warn("[neon-entities] Property delete → cms failed:", error?.message || error);
+        }
+      }
+      if (entityName === "Destination") {
+        try {
+          await pool.query(
+            `DELETE FROM cms.destinations
+             WHERE id = $1 OR id = 'base44:' || $1 OR base44_destination_id = $1`,
+            [rest]
+          );
+        } catch (error: any) {
+          console.warn("[neon-entities] Destination delete → cms failed:", error?.message || error);
         }
       }
       return json(res, 200, { success: true });

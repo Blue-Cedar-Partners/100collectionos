@@ -249,6 +249,112 @@ function buildEqFilters(filters: Record<string, any> | null | undefined, start =
   return { sql: clauses.join(" AND "), params, next: i };
 }
 
+/** Mirror a supabase.vrms row into Neon cms.vrms (SoT for public partner pages). */
+async function syncSupabaseVrmsRowToCms(row: Record<string, any> | null | undefined) {
+  if (!row) return;
+  const pool = getNeonPool();
+  const partnerName = String(row.partner_name || row.name || "").trim();
+  const slug = String(row.slug || "").trim();
+  if (!partnerName && !slug && !row.id) return;
+
+  const { rows: existing } = await pool.query(
+    `SELECT id FROM cms.vrms
+     WHERE ($1 <> '' AND id = $1)
+        OR ($2 <> '' AND partner_name = $2)
+        OR ($3 <> '' AND slug = $3)
+     ORDER BY
+       CASE
+         WHEN $1 <> '' AND id = $1 THEN 0
+         WHEN $2 <> '' AND partner_name = $2 THEN 1
+         ELSE 2
+       END
+     LIMIT 1`,
+    [String(row.id || ""), partnerName, slug]
+  );
+
+  const payload: Record<string, any> = {
+    name: row.name ?? null,
+    partner_name: partnerName || null,
+    title: row.title ?? null,
+    slug: slug || null,
+    email: row.email ?? null,
+    phone: row.phone ?? null,
+    vrm_email: row.vrm_email ?? null,
+    vrm_phone: row.vrm_phone ?? null,
+    vrm_url: row.vrm_url ?? null,
+    website: row.website ?? null,
+    source: row.source ?? "supabase",
+    first_destination_slug: row.first_destination_slug ?? null,
+    destination_slugs:
+      row.destination_slugs == null ? null : JSON.stringify(row.destination_slugs),
+    unit_count: row.unit_count ?? null,
+    onboarded: row.onboarded ?? null,
+    is_onboarded: row.is_onboarded ?? null,
+    show_properties: row.show_properties ?? row.showproperties ?? null,
+    doyen_name: row.doyen_name ?? null,
+    doyen_title: row.doyen_title ?? null,
+    doyen_short_description: row.doyen_short_description ?? null,
+    doyen_text: row.doyen_text ?? null,
+    doyen_image_url: row.doyen_image_url ?? null,
+    logo_image_url: row.logo_image_url ?? null,
+    main_image_url: row.main_image_url ?? null,
+    favorites_json: row.favorites_json == null ? null : JSON.stringify(row.favorites_json),
+    showcase_json: row.showcase_json == null ? null : JSON.stringify(row.showcase_json),
+    body_json: row.body_json == null ? null : JSON.stringify(row.body_json),
+    doyentext_json: row.doyentext_json == null ? null : JSON.stringify(row.doyentext_json),
+    services_offered_json:
+      row.services_offered_json == null && row.servicesoffered_json == null
+        ? null
+        : JSON.stringify(row.services_offered_json ?? row.servicesoffered_json),
+    services_available_json:
+      row.services_available_json == null && row.servicesavailable_json == null
+        ? null
+        : JSON.stringify(row.services_available_json ?? row.servicesavailable_json),
+    services_offered_picks_json:
+      row.services_offered_picks_json == null && row.serviceofferedpicks_json == null
+        ? null
+        : JSON.stringify(row.services_offered_picks_json ?? row.serviceofferedpicks_json),
+    source_id: row.source_id ?? null,
+    sanity_id: row.sanity_id ?? null,
+    sanity_vrm_id: row.sanity_vrm_id ?? null,
+    updated_at: new Date().toISOString(),
+    synced_at: new Date().toISOString(),
+  };
+
+  const cols = Object.keys(payload).filter((k) => payload[k] !== undefined);
+  const jsonbCols = new Set([
+    "destination_slugs",
+    "favorites_json",
+    "showcase_json",
+    "body_json",
+    "doyentext_json",
+    "services_offered_json",
+    "services_available_json",
+    "services_offered_picks_json",
+  ]);
+
+  if (existing[0]?.id) {
+    const sets = cols.map((col, idx) =>
+      jsonbCols.has(col) ? `${quoteIdent(col)} = $${idx + 2}::jsonb` : `${quoteIdent(col)} = $${idx + 2}`
+    );
+    await pool.query(
+      `UPDATE cms.vrms SET ${sets.join(", ")} WHERE id = $1`,
+      [existing[0].id, ...cols.map((c) => payload[c])]
+    );
+    return;
+  }
+
+  const nextId = String(row.id || `vrm:${newId()}`);
+  const placeholders = cols.map((col, idx) =>
+    jsonbCols.has(col) ? `$${idx + 2}::jsonb` : `$${idx + 2}`
+  );
+  await pool.query(
+    `INSERT INTO cms.vrms (id, ${cols.map(quoteIdent).join(", ")}, created_at)
+     VALUES ($1, ${placeholders.join(", ")}, NOW())`,
+    [nextId, ...cols.map((c) => payload[c])]
+  );
+}
+
 async function handleColumnarTable(
   res: any,
   table: string,
@@ -297,7 +403,15 @@ async function handleColumnarTable(
     const rowId = String(data?.id || newId());
     const insert = buildInsert(tableSql, { id: rowId, ...record });
     const { rows } = await pool.query(insert.sql, insert.params);
-    return json(res, 200, { item: unwrap(rows[0]) });
+    const item = unwrap(rows[0]);
+    if (table === "vrms") {
+      try {
+        await syncSupabaseVrmsRowToCms(item);
+      } catch (error: any) {
+        console.warn("[supabaseData] vrms create → cms.vrms failed:", error?.message || error);
+      }
+    }
+    return json(res, 200, { item });
   }
 
   if (action === "update") {
@@ -306,11 +420,30 @@ async function handleColumnarTable(
     const update = buildUpdate(tableSql, record, "id = $1 OR source_id::text = $1", [String(id)]);
     const { rows } = await pool.query(update.sql, update.params);
     if (!rows[0]) return json(res, 404, { error: "Not found" });
-    return json(res, 200, { item: unwrap(rows[0]) });
+    const item = unwrap(rows[0]);
+    if (table === "vrms") {
+      try {
+        await syncSupabaseVrmsRowToCms(item);
+      } catch (error: any) {
+        console.warn("[supabaseData] vrms update → cms.vrms failed:", error?.message || error);
+      }
+    }
+    return json(res, 200, { item });
   }
 
   if (action === "delete") {
     await pool.query(`DELETE FROM ${tableSql} WHERE id = $1 OR source_id::text = $1`, [String(id)]);
+    if (table === "vrms") {
+      try {
+        await pool.query(
+          `DELETE FROM cms.vrms
+           WHERE id = $1 OR source_id::text = $1`,
+          [String(id)]
+        );
+      } catch (error: any) {
+        console.warn("[supabaseData] vrms delete → cms.vrms failed:", error?.message || error);
+      }
+    }
     return json(res, 200, { success: true });
   }
 
@@ -321,7 +454,15 @@ async function handleColumnarTable(
       const rowId = String(item?.id || newId());
       const insert = buildInsert(tableSql, { id: rowId, ...record });
       const { rows } = await pool.query(insert.sql, insert.params);
-      items.push(unwrap(rows[0]));
+      const created = unwrap(rows[0]);
+      items.push(created);
+      if (table === "vrms") {
+        try {
+          await syncSupabaseVrmsRowToCms(created);
+        } catch (error: any) {
+          console.warn("[supabaseData] vrms bulk_create → cms.vrms failed:", error?.message || error);
+        }
+      }
     }
     return json(res, 200, { items, count: items.length });
   }
@@ -817,9 +958,19 @@ async function handleSupabaseProperties(res: any, body: any) {
   }
 
   if (action === "delete") {
+    const idValue = String(id || "");
     await pool.query(
       `DELETE FROM supabase.propertiesbase44 WHERE id = $1 OR row_id::text = $1`,
-      [String(id)]
+      [idValue]
+    );
+    // Keep Neon cms.properties SoT in sync on delete.
+    await pool.query(
+      `DELETE FROM cms.properties
+       WHERE id = $1
+          OR id = 'supabase:' || $1
+          OR supabase_property_id = $1
+          OR row_id::text = $1`,
+      [idValue]
     );
     return json(res, 200, { success: true });
   }
@@ -1247,6 +1398,31 @@ async function handleSyncPartnerToSupabase(res: any, body: any) {
         [nameVariants]
       );
 
+      // Neon cms.* is SoT for public pages — hide there too.
+      const { rows: cmsProps } = await pool.query(
+        `UPDATE cms.properties
+         SET status = 'inactive',
+             active = false,
+             portal_visible = false,
+             updated_at = NOW(),
+             synced_at = NOW()
+         WHERE partner_name = ANY($1::text[])
+            OR ($2 <> '' AND partner_id::text = $2)
+         RETURNING id`,
+        [nameVariants, base44Id]
+      );
+      const { rows: cmsVrms } = await pool.query(
+        `UPDATE cms.vrms
+         SET show_properties = false,
+             onboarded = false,
+             is_onboarded = false,
+             updated_at = NOW(),
+             synced_at = NOW()
+         WHERE partner_name = ANY($1::text[]) OR name = ANY($1::text[])
+         RETURNING id`,
+        [nameVariants]
+      );
+
       const {
         deactivatePartnerPropertiesOnRemote,
         hidePartnerVrmsOnRemote,
@@ -1258,6 +1434,8 @@ async function handleSyncPartnerToSupabase(res: any, body: any) {
       }
       hideResult = {
         neon_properties: neonProps.length,
+        cms_properties: cmsProps.length,
+        cms_vrms: cmsVrms.length,
         remote_properties: remoteProps,
         remote_vrms: remoteVrms,
       };
@@ -1881,6 +2059,11 @@ export const LOCAL_FUNCTIONS = new Set([
   "listSanitySeoActivity",
   "getSanityDestination",
   "cmsData",
+  "manageOffboarding",
+  "processScheduledOffboardings",
+  "linkSubmissionToProperty",
+  "reconcilePropertySubmissions",
+  "syncInventory",
   ...STRIPE_FUNCTIONS,
 ]);
 
@@ -1986,6 +2169,23 @@ export async function handleNeonFunction(req: any, res: any, functionName: strin
     } else if (functionName === "backfillFilteredAmenities") {
       const { handleBackfillFilteredAmenities } = await import("./filtered-amenities.js");
       await handleBackfillFilteredAmenities(req, res, body);
+    } else if (functionName === "manageOffboarding") {
+      const { handleManageOffboarding } = await import("./manage-offboarding.js");
+      await handleManageOffboarding(req, res, body);
+    } else if (functionName === "processScheduledOffboardings") {
+      const { handleProcessScheduledOffboardings } = await import("./manage-offboarding.js");
+      await handleProcessScheduledOffboardings(req, res, body);
+    } else if (functionName === "linkSubmissionToProperty") {
+      const { handleLinkSubmissionToProperty } = await import("./link-submission-to-property.js");
+      await handleLinkSubmissionToProperty(req, res, body);
+    } else if (functionName === "reconcilePropertySubmissions") {
+      const { handleReconcilePropertySubmissions } = await import(
+        "./reconcile-property-submissions.js"
+      );
+      await handleReconcilePropertySubmissions(req, res, body);
+    } else if (functionName === "syncInventory") {
+      const { handleSyncInventory } = await import("./sync-inventory.js");
+      await handleSyncInventory(req, res, body);
     }
     return true;
   } catch (error: any) {

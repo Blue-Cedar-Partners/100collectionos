@@ -227,6 +227,15 @@ async function upsertCmsVrms(payload: Record<string, any>) {
   return { action: "created" as const, vrms_id: rows[0]?.id };
 }
 
+/** Entity-side helper: push a PartnerProfile record into Neon cms.vrms. */
+export async function syncPartnerProfileRecordToVrms(profile: Record<string, any>) {
+  if (!profile) return null;
+  const { partner } = await loadProfileAndPartner({ data: profile, profileId: profile.id });
+  const payload = buildVrmsPayload(profile, partner);
+  if (!payload.partner_name) return null;
+  return upsertCmsVrms(payload);
+}
+
 export async function handleSyncPartnerProfileToVrms(req: any, res: any, body: any) {
   const gate = await requireSession(req);
   if ("error" in gate && gate.error) return json(res, gate.error, { error: gate.message });
