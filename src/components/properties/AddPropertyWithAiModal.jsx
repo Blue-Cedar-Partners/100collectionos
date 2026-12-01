@@ -239,14 +239,15 @@ export default function AddPropertyWithAiModal({ open, onOpenChange, partners = 
       const selectedPartner = partners.find((p) => p.id === partnerId);
       const photos = normalizePhotos(scraped.photo_urls);
 
-      // Slim create first — large photo_urls + long AI text in one request
-      // was timing out for Coastal Carolina Vacations listings.
       const summary = cleanTextField(scraped.short_summary, 800);
       const description = cleanTextField(scraped.description, MAX_TEXT);
       const baths = splitBathrooms(scraped.bathrooms, scraped.half_bathrooms);
       const propertyType = VALID_TYPES.has(scraped.property_type) ? scraped.property_type : "house";
       const location =
         cleanTextField(scraped.location_full, 500) || selectedPartner?.market || undefined;
+      // Neon cms.properties is SoT — include gallery on create so the first
+      // syncPropertyRecordToCms write already has a main image + photos.
+      const gallery = photos.slice(0, MAX_PHOTOS);
       const slimPayload = {
         property_name: cleanScrapedPlainText(scraped.property_name) || "Untitled Property",
         market: selectedPartner?.market || scraped.location_city || scraped.location_state || undefined,
@@ -263,25 +264,37 @@ export default function AddPropertyWithAiModal({ open, onOpenChange, partners = 
         status: "draft",
         short_summary: summary,
         excerpt: summary,
-      };
-
-      const created = await base44.entities.Property.create(slimPayload);
-
-      // Attach photos + long copy in the background — awaiting this was still
-      // hitting gateway timeouts on 40+ photo Coastal Carolina listings.
-      void base44.entities.Property.update(created.id, {
-        photo_urls: photos,
-        unique_feature: cleanTextField(scraped.unique_features, 2000),
-        why_onehundred: cleanTextField(scraped.why_100_collection, 2000),
+        photo_urls: gallery,
         text: description,
         description,
-        half_bathrooms: baths.half_bathrooms,
-      }).catch((err) => {
-        console.warn("[AddPropertyWithAi] detail update failed", err);
-      });
+        unique_feature: cleanTextField(scraped.unique_features, 2000),
+        why_onehundred: cleanTextField(scraped.why_100_collection, 2000),
+      };
 
-      // Mirror to admin Properties table in the background — do not block success.
-      const sbImages = photos.slice(0, 24);
+      let created;
+      try {
+        created = await base44.entities.Property.create(slimPayload);
+      } catch (createErr) {
+        // Large gallery payloads can time out — fall back to metadata-only create
+        // then attach photos in a follow-up write (still Neon-first).
+        const { photo_urls: _photos, text: _text, description: _desc, unique_feature: _uf, why_onehundred: _why, ...metaOnly } = slimPayload;
+        created = await base44.entities.Property.create(metaOnly);
+        await base44.entities.Property.update(created.id, {
+          photo_urls: gallery,
+          text: description,
+          description,
+          unique_feature: slimPayload.unique_feature,
+          why_onehundred: slimPayload.why_onehundred,
+          half_bathrooms: baths.half_bathrooms,
+        }).catch((err) => {
+          console.warn("[AddPropertyWithAi] detail update failed", err);
+        });
+        console.warn("[AddPropertyWithAi] full create timed out; used metadata + photo update", createErr?.message || createErr);
+      }
+
+      // Mirror into Neon supabase.propertiesbase44 (and CMS via server sync).
+      // skip_image_ingest keeps Streamline/CDN URLs as-is without Blob download.
+      const sbImages = gallery.slice(0, 24);
       void base44.functions
         .invoke("supabaseProperties", {
           action: "create",
@@ -301,8 +314,11 @@ export default function AddPropertyWithAiModal({ open, onOpenChange, partners = 
             status: "draft",
             active: false,
             images: sbImages,
+            photo_urls: sbImages,
             excerpt: slimPayload.excerpt,
-            text: cleanTextField(scraped.description, MAX_TEXT),
+            text: description,
+            base44_property_id: created.id,
+            source_id: created.id,
           },
         })
         .then(async (sbRes) => {
@@ -314,7 +330,7 @@ export default function AddPropertyWithAiModal({ open, onOpenChange, partners = 
             }).catch(() => {});
           }
         })
-        .catch((err) => console.warn("[AddPropertyWithAi] supabase mirror failed", err));
+        .catch((err) => console.warn("[AddPropertyWithAi] neon propertiesbase44 mirror failed", err));
 
       toast({
         title: "Property created",

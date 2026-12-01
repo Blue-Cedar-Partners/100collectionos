@@ -93,7 +93,7 @@ export default function CinematicHero({
           mounted.has(i) && (
             <div
               key={`${src}-${i}`}
-              className={`absolute inset-0 transition-opacity ease-in-out duration-[1200ms] ${
+              className={`absolute inset-0 transition-opacity ease-in-out [transition-duration:1200ms] ${
                 i === idx ? "opacity-100" : "opacity-0"
               }`}
             >

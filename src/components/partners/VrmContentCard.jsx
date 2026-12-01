@@ -185,9 +185,9 @@ export default function VrmContentCard({ partnerName }) {
               href={`${PUBLIC_SITE}/destinations/${slug}`}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-md bg-slate-50 border border-slate-200 text-slate-600 hover:text-[#A68B4B] hover:border-[#C9A96E]/
+              className="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-md bg-slate-50 border border-slate-200 text-slate-600 hover:text-[#A68B4B] hover:border-[#C9A96E]"
             >
-              /destinations/{slug}
+              {`/destinations/${slug}`}
               <ExternalLink className="w-3 h-3" />
             </a>
           ))}

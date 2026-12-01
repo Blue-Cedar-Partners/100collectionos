@@ -154,7 +154,9 @@ function fromSupabase(row: any) {
     created_date: source.created_at ?? row.created_at,
     property_name: source.name,
     market: source.destination,
-    listing_url: source.url,
+    // Keep partner listing URL for CMS matching; public path stays on `url`.
+    listing_url: source.vrm_url || source.url,
+    url: source.url,
     bedrooms: source.bedrooms,
     bathrooms: source.bathrooms,
     half_bathrooms: source.half_bathrooms,
@@ -576,6 +578,7 @@ function slugifyPublic(value: unknown) {
   return String(value || "")
     .toLowerCase()
     .trim()
+    .replace(/&/g, " and ")
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "");
 }
@@ -707,6 +710,9 @@ async function handleSupabaseProperties(res: any, body: any) {
       if (!record.photo_count) record.photo_count = String(imageList.length);
     }
     if (!record.name) record.name = data?.property_name || data?.name || "Untitled property";
+    if (data?.base44_property_id && !record.source_id) {
+      record.source_id = String(data.base44_property_id);
+    }
     const insert = buildInsert("supabase.propertiesbase44", {
       id: String(record.row_id || newId()),
       ...record,
@@ -718,6 +724,7 @@ async function handleSupabaseProperties(res: any, body: any) {
       const { syncPropertyRecordToCms } = await import("./sync-property-to-cms.js");
       await syncPropertyRecordToCms(fromSupabase(rows[0]), {
         supabaseId: String(rows[0].id || rows[0].row_id || ""),
+        base44Id: data?.base44_property_id ? String(data.base44_property_id) : null,
       });
     } catch (error: any) {
       console.warn("[supabaseProperties] create → cms sync failed:", error?.message || error);
@@ -755,6 +762,12 @@ async function handleSupabaseProperties(res: any, body: any) {
       const { syncPropertyRecordToCms } = await import("./sync-property-to-cms.js");
       await syncPropertyRecordToCms(fromSupabase(rows[0]), {
         supabaseId: String(rows[0].id || rows[0].row_id || ""),
+        base44Id:
+          data?.base44_property_id
+            ? String(data.base44_property_id)
+            : rows[0].source_id && !/^\d+$/.test(String(rows[0].source_id))
+              ? String(rows[0].source_id)
+              : null,
       });
     } catch (error: any) {
       console.warn("[supabaseProperties] update → cms sync failed:", error?.message || error);

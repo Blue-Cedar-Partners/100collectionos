@@ -17,6 +17,7 @@ function slugify(value: unknown) {
   return String(value || "")
     .toLowerCase()
     .trim()
+    .replace(/&/g, " and ")
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "");
 }
@@ -337,6 +338,28 @@ export async function handleSyncPropertyToSupabase(req: any, res: any, body: any
     }
     const publicId = String(neonRow.row_id || neonRow.id);
     await stampProperty(property.id, publicId);
+
+    // Neon cms.properties is the public/portal source of truth.
+    try {
+      const { syncPropertyRecordToCms } = await import("./sync-property-to-cms.js");
+      await syncPropertyRecordToCms(
+        {
+          ...property,
+          ...record,
+          name: record.name || property.property_name,
+          property_name: record.name || property.property_name,
+          images: asPhotos(record.images || property.photo_urls),
+          photo_urls: asPhotos(property.photo_urls || record.images),
+          vrm_url: record.vrm_url || property.vrm_url || property.listing_url,
+          listing_url: property.listing_url || record.vrm_url,
+          url: record.url,
+        },
+        { base44Id: property.id, supabaseId: publicId }
+      );
+    } catch (error: any) {
+      console.warn("[syncPropertyToSupabase] cms sync failed:", error?.message || error);
+    }
+
     const remote = await upsertRemoteSupabase(record, publicId);
     if (remote && "skipped" in remote && remote.skipped) {
       throw new Error(remote.reason || "Supabase credentials missing — public site was not updated");

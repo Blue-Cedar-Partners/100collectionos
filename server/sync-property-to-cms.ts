@@ -4,10 +4,38 @@
  */
 import { getNeonPool } from "./neon-db.js";
 
+/** cms.properties columns that must bind as jsonb (node-pg JS arrays are NOT jsonb). */
+const CMS_JSONB_COLUMNS = new Set([
+  "images",
+  "vrm_images",
+  "photo_urls",
+  "photo_alt_texts",
+  "amenities",
+  "filtered_amenities",
+  "categories",
+  "prop_categories",
+  "tags",
+  "reviews",
+  "propdescription",
+  "showcase_images_json",
+]);
+
 function asString(value: unknown) {
   if (value == null) return null;
   const s = String(value).trim();
   return s || null;
+}
+
+function toSqlValue(column: string, value: unknown) {
+  if (!CMS_JSONB_COLUMNS.has(column)) return value;
+  if (value == null || value === "") return null;
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    if (!trimmed) return null;
+    if (trimmed.startsWith("{") || trimmed.startsWith("[")) return trimmed;
+    return JSON.stringify(value);
+  }
+  return JSON.stringify(value);
 }
 
 /** Ordered gallery URLs from images / photo_urls / vrm_images (string[], JSON string, or {url}[]). */
@@ -57,6 +85,7 @@ function slugify(value: unknown) {
   return String(value || "")
     .toLowerCase()
     .trim()
+    .replace(/&/g, " and ")
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "");
 }
@@ -103,7 +132,12 @@ export async function syncPropertyRecordToCms(
     asBool(source.portal_visible) ??
     (status === "active" || status === "live" ? true : status ? false : null);
 
-  const listingUrl = asString(source.listing_url) || asString(source.vrm_url) || asString(source.url);
+  // Prefer the partner listing / VRM URL for identity matching. fromSupabase maps
+  // `listing_url` to the public site path (`url`), which does not match portal rows.
+  const listingUrl =
+    asString(source.vrm_url) ||
+    asString(source.listing_url) ||
+    asString(source.url);
   const destination = asString(source.destination) || asString(source.market);
   const cmsId = base44Id ? `base44:${base44Id}` : supabaseId ? `supabase:${supabaseId}` : null;
   if (!cmsId && !listingUrl && !name) {
@@ -209,10 +243,14 @@ export async function syncPropertyRecordToCms(
 
   if (existing[0]?.id) {
     const keys = Object.keys(patch);
-    const sets = keys.map((k, i) => `"${k}" = $${i + 2}`).join(", ");
+    const sets = keys
+      .map((k, i) =>
+        CMS_JSONB_COLUMNS.has(k) ? `"${k}" = $${i + 2}::jsonb` : `"${k}" = $${i + 2}`
+      )
+      .join(", ");
     const { rowCount } = await pool.query(
       `UPDATE cms.properties SET ${sets} WHERE id = $1`,
-      [existing[0].id, ...keys.map((k) => patch[k])]
+      [existing[0].id, ...keys.map((k) => toSqlValue(k, patch[k]))]
     );
     return { ok: true as const, id: existing[0].id, updated: rowCount || 0, created: false };
   }
@@ -226,14 +264,16 @@ export async function syncPropertyRecordToCms(
   };
   const keys = Object.keys(insertPatch);
   const cols = keys.map((k) => `"${k}"`).join(", ");
-  const placeholders = keys.map((_, i) => `$${i + 1}`).join(", ");
+  const placeholders = keys
+    .map((k, i) => (CMS_JSONB_COLUMNS.has(k) ? `$${i + 1}::jsonb` : `$${i + 1}`))
+    .join(", ");
   await pool.query(
     `INSERT INTO cms.properties (${cols}) VALUES (${placeholders})
      ON CONFLICT (id) DO UPDATE SET ${keys
        .filter((k) => k !== "id" && k !== "created_at")
        .map((k) => `"${k}" = EXCLUDED."${k}"`)
        .join(", ")}`,
-    keys.map((k) => insertPatch[k as keyof typeof insertPatch])
+    keys.map((k) => toSqlValue(k, insertPatch[k as keyof typeof insertPatch]))
   );
   return { ok: true as const, id: cmsId, updated: 1, created: true, matchedIds: ids };
 }
