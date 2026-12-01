@@ -1,5 +1,6 @@
 import { timingSafeEqual } from "node:crypto";
 import { getNeonPool, json, newId, readBody } from "./neon-db.js";
+import { pickPriorRejection } from "../src/lib/priorRejection.js";
 
 export function asString(value: unknown) {
   if (value == null) return "";
@@ -305,8 +306,36 @@ async function notifyAdmins(
 }
 
 /**
+ * Most recent rejected application for this email, preferring one that also
+ * shares a submitted listing URL. Does not change the new submission's status.
+ */
+async function findPriorRejectedApplication(
+  pool: ReturnType<typeof getNeonPool>,
+  email: string,
+  application: any
+) {
+  const normalized = String(email || "").trim().toLowerCase();
+  if (!normalized) return null;
+  const { rows } = await pool.query(
+    `SELECT id, data, created_date, updated_date
+     FROM base44.partner_application
+     WHERE lower(coalesce(data->>'email', '')) = $1
+       AND coalesce(data->>'status', '') = 'rejected'
+     ORDER BY created_date DESC NULLS LAST
+     LIMIT 25`,
+    [normalized]
+  );
+  return pickPriorRejection(rows, application);
+}
+
+/**
  * Create (or enrich) a PartnerApplication from an inbound lead and notify admins.
  * Shared by the main-site webhook and the Meta instant-form (Zapier) webhook.
+ *
+ * Open applications (pending, interview_invited, spam_review) are still enriched
+ * in place. A previously rejected email is NOT merged: the resubmission stays a
+ * new pending application and is stamped previously_rejected so admins can see
+ * the earlier decision. It is never auto-rejected.
  */
 export async function saveInboundApplication(
   pool: ReturnType<typeof getNeonPool>,
@@ -366,7 +395,7 @@ export async function saveInboundApplication(
   } else {
     id = newId();
     created = true;
-    const data = {
+    const data: Record<string, any> = {
       ...application,
       id,
       created_date: now,
@@ -375,6 +404,18 @@ export async function saveInboundApplication(
       created_by_id: source.createdBy,
       is_sample: false,
     };
+    try {
+      const prior = await findPriorRejectedApplication(pool, email, application);
+      if (prior) {
+        data.previously_rejected = true;
+        data.prior_rejection_application_id = prior.id;
+        data.prior_rejection_at = prior.rejectedAt;
+        data.prior_rejection_reason = prior.reason || null;
+        data.prior_rejection_matched_on = prior.matchedOn;
+      }
+    } catch (error) {
+      console.warn(`[${source.createdBy}] prior rejection lookup failed`, (error as Error).message);
+    }
     await pool.query(
       `INSERT INTO base44.partner_application
         (id, created_date, updated_date, created_by, created_by_id, is_sample, data, imported_at)

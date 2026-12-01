@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from "react";
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocation } from "react-router-dom";
 import { base44 } from "@/api/base44Client";
 import { CheckCircle, XCircle, Mail, Users, Clock, MessageSquare, ChevronLeft, Building2, Home, CalendarClock, LogIn, Link2, AlertTriangle, RotateCcw, Trash2, Archive, ArchiveRestore, UserRound, Pencil, Check, X } from "lucide-react";
@@ -12,6 +12,7 @@ import BatchApproveDialog from "@/components/admin/BatchApproveDialog";
 import BulkDeleteSpamModal from "@/components/admin/BulkDeleteSpamModal";
 import PropertySubmissionsList from "@/components/admin/PropertySubmissionsList";
 import ApplicationInternalComments from "@/components/portal/admin/ApplicationInternalComments";
+import { priorRejectionFor } from "@/lib/priorRejection";
 
 function externalUrl(value) {
   const raw = String(value || "").trim();
@@ -215,58 +216,248 @@ function ApproveDialog({ app, onClose, onSuccess }) {
 }
 
 // ─── Reject Dialog ─────────────────────────────────────────────────────────────
-function RejectDialog({ app, onClose, onSuccess }) {
+const REJECTION_SUBJECT = "Update on Your 100 Collection Application";
+const REJECTION_HEADLINE = "Update on your application";
+
+function isValidEmail(value) {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(value || "").trim());
+}
+
+function defaultRejectionBody(fullName, reason) {
+  const name = String(fullName || "there").trim() || "there";
+  const extra = String(reason || "").trim();
+  const reasonSentence = extra ? ` ${extra}` : "";
+  return `Hi ${name},\n\nThank you for your interest in The 100 Collection. After careful review, we're unable to move forward with your application at this time.${reasonSentence} We encourage you to apply again in the future.\n\nThank you,\nThe 100 Collection Team`;
+}
+
+function formatWhen(value) {
+  if (!value) return "";
+  const date = new Date(value);
+  if (!Number.isFinite(date.getTime())) return "";
+  return date.toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric" });
+}
+
+function RejectDialog({ app, onClose, onSuccess, defaultEmailApplicant = false }) {
   const qc = useQueryClient();
+  const [emailApplicant, setEmailApplicant] = useState(defaultEmailApplicant);
   const [reason, setReason] = useState("");
+  const [toEmail, setToEmail] = useState(app.email || "");
+  const [subject, setSubject] = useState(REJECTION_SUBJECT);
+  const [body, setBody] = useState(() => defaultRejectionBody(app.full_name, ""));
+  const [bodyEdited, setBodyEdited] = useState(false);
+  const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
+  const reasonLabel = !emailApplicant
+    ? "Internal notes (not sent to the applicant)"
+    : bodyEdited
+      ? "Internal notes (email uses the edited message below)"
+      : "Reason (included in the email)";
+
+  const updateReason = (value) => {
+    setReason(value);
+    if (emailApplicant && !bodyEdited) {
+      setBody(defaultRejectionBody(app.full_name, value));
+    }
+  };
+
+  const toggleEmail = (on) => {
+    setEmailApplicant(on);
+    setError("");
+    if (on && !bodyEdited) setBody(defaultRejectionBody(app.full_name, reason));
+  };
+
+  const emailReady = !emailApplicant || (isValidEmail(toEmail) && subject.trim() && body.trim());
+
   const handleReject = async () => {
+    if (emailApplicant && !emailReady) {
+      setError("Add a valid recipient, subject, and message before emailing the applicant.");
+      return;
+    }
     setLoading(true);
+    setError("");
+    const now = new Date().toISOString();
+    const notes = reason.trim();
     try {
       await base44.entities.PartnerApplication.update(app.id, {
         status: "rejected",
-        admin_notes: reason || undefined,
+        ...(notes ? { admin_notes: notes } : {}),
+        rejected_at: now,
+        rejection_email_sent: false,
+        rejection_email_sent_at: null,
       });
-      const rejectMsg = `Thank you for your interest in The 100 Collection. After careful review, we're unable to move forward with your application at this time.${reason ? ` ${reason}` : ""} We encourage you to apply again in the future.`;
-      await Promise.all([
-        base44.entities.PortalNotification.create({
-          recipient_email: app.email,
-          recipient_role: "partner",
-          type: "rejected",
-          title: "Update on Your 100 Collection Application",
-          message: rejectMsg,
-          link: "/portal/dashboard",
-          is_read: false,
-        }),
-        base44.integrations.Core.SendEmail({
-          to: app.email,
-          subject: "Update on Your 100 Collection Application",
-          body: `Hi ${app.full_name},\n\n${rejectMsg}\n\nThank you,\nThe 100 Collection Team`,
-        }),
-      ]);
-      // Fire GHL webhook (non-blocking)
-      base44.functions.invoke("fireGhlWebhook", { applicationId: app.id, decision: "disqualified" }).catch(() => {});
-      qc.invalidateQueries(["partner-applications"]);
-      onSuccess("Application rejected.");
-      onClose();
-    } finally {
+    } catch (e) {
+      setError(e?.message || "Could not reject this application.");
       setLoading(false);
+      return;
+    }
+
+    // Status is rejected either way. GHL still gets disqualified; no applicant email when the option is off.
+    base44.functions.invoke("fireGhlWebhook", { applicationId: app.id, decision: "disqualified" }).catch(() => {});
+
+    if (!emailApplicant) {
+      qc.invalidateQueries(["partner-applications"]);
+      setLoading(false);
+      onSuccess("Application rejected. No email was sent.");
+      onClose();
+      return;
+    }
+
+    const recipient = toEmail.trim();
+    const emailSubject = subject.trim();
+    const emailBody = body.trim();
+    try {
+      const builtRes = await base44.functions.invoke("buildAdminEmail", {
+        eventType: "APPLICATION UPDATE",
+        urgency: "default",
+        headline: REJECTION_HEADLINE,
+        contextBlock: emailBody,
+        subject: emailSubject,
+        replyPrompt: false,
+      });
+      const built = builtRes?.data;
+      if (!built?.html || !built?.subject) {
+        throw new Error(built?.error || "Could not build the rejection email");
+      }
+
+      const sendRes = await base44.functions.invoke("sendResendEmail", {
+        to: recipient,
+        subject: built.subject,
+        html: built.html,
+        text: built.text || emailBody,
+      });
+      const sendBody = sendRes?.data || sendRes;
+      if (sendBody?.error) throw new Error(sendBody.error);
+      if (sendBody?.skipped) throw new Error(`Email skipped: ${sendBody.skipped}`);
+      if (sendBody?.ok === false) throw new Error(sendBody?.error || "Send failed");
+
+      const sentAt = new Date().toISOString();
+      try {
+        await base44.entities.PartnerApplication.update(app.id, {
+          rejection_email_sent: true,
+          rejection_email_sent_at: sentAt,
+        });
+      } catch (stampErr) {
+        qc.invalidateQueries(["partner-applications"]);
+        setLoading(false);
+        onSuccess(`Application rejected and email sent to ${recipient}, but the send time could not be saved. ${stampErr?.message || ""}`.trim());
+        onClose();
+        return;
+      }
+
+      await base44.entities.PortalNotification.create({
+        recipient_email: recipient,
+        recipient_role: "partner",
+        type: "rejected",
+        title: emailSubject,
+        message: emailBody,
+        link: "/portal/dashboard",
+        is_read: false,
+      }).catch(() => {});
+
+      qc.invalidateQueries(["partner-applications"]);
+      setLoading(false);
+      onSuccess(`Application rejected. Email sent to ${recipient}.`);
+      onClose();
+    } catch (e) {
+      qc.invalidateQueries(["partner-applications"]);
+      setLoading(false);
+      const msg = e?.message || "Email failed";
+      onSuccess(
+        msg === "Network Error"
+          ? "Application rejected. The email response failed — check the inbox before sending again."
+          : `Application rejected, but the email was not sent. ${msg}`
+      );
+      onClose();
     }
   };
 
   return (
     <div className="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4">
-      <div className="bg-white rounded-2xl shadow-xl max-w-sm w-full p-6">
-        <h3 className="text-base font-semibold text-[#0D1B2A] mb-3">Reject Application</h3>
-        <label className="text-xs text-slate-500 uppercase tracking-wide mb-1.5 block">Reason (optional — shown to applicant)</label>
-        <textarea value={reason} onChange={e => setReason(e.target.value)} rows={3}
-          className="w-full border border-slate-200 rounded-xl px-3 py-2.5 text-sm text-slate-700 resize-none focus:outline-none focus:border-slate-400 mb-5"
-          placeholder="e.g. Property does not meet our current curation criteria." />
+      <div className="bg-white rounded-2xl shadow-xl max-w-lg w-full p-6 max-h-[90vh] overflow-y-auto">
+        <h3 className="text-base font-semibold text-[#0D1B2A] mb-1">Reject Application</h3>
+        <p className="text-xs text-slate-400 mb-4">
+          Marks {app.full_name || "this applicant"} as rejected. Nothing is emailed unless you turn that on.
+        </p>
+
+        <label className="flex items-start gap-3 rounded-xl border border-slate-200 px-3 py-3 mb-4 cursor-pointer hover:border-slate-300">
+          <input
+            type="checkbox"
+            checked={emailApplicant}
+            onChange={(e) => toggleEmail(e.target.checked)}
+            className="mt-0.5 h-4 w-4 accent-[#0D1B2A]"
+          />
+          <span>
+            <span className="block text-sm font-medium text-[#0D1B2A]">Email the applicant</span>
+            <span className="block text-xs text-slate-500 mt-0.5">
+              {emailApplicant
+                ? "The applicant receives the email below and an in-app notification."
+                : "Off by default. No email and no in-app notification go to the applicant."}
+            </span>
+          </span>
+        </label>
+
+        <label className="text-xs text-slate-500 uppercase tracking-wide mb-1.5 block">{reasonLabel}</label>
+        <textarea
+          value={reason}
+          onChange={(e) => updateReason(e.target.value)}
+          rows={3}
+          className="w-full border border-slate-200 rounded-xl px-3 py-2.5 text-sm text-slate-700 resize-none focus:outline-none focus:border-slate-400 mb-1"
+          placeholder={emailApplicant && !bodyEdited
+            ? "Optional. Added to the email and saved on the application."
+            : "Optional. Only visible to admins."}
+        />
+        <p className="text-[11px] text-slate-400 mb-4">
+          {emailApplicant && !bodyEdited
+            ? "This text is inserted into the email below. You can still edit the full message before sending."
+            : emailApplicant
+              ? "Saved on the application. The applicant receives only the message in the preview."
+              : "Saved on the application for the team. The applicant is not notified."}
+        </p>
+
+        {emailApplicant && (
+          <div className="border border-slate-200 rounded-xl p-4 mb-4 bg-[#FAFAF8]">
+            <div className="text-xs font-semibold text-slate-500 uppercase tracking-wide mb-3">Email preview</div>
+            <label className="text-xs text-slate-500 uppercase tracking-wide mb-1.5 block">To</label>
+            <input
+              type="email"
+              value={toEmail}
+              onChange={(e) => setToEmail(e.target.value)}
+              className="w-full border border-slate-200 rounded-xl px-3 py-2.5 text-sm text-slate-700 bg-white focus:outline-none focus:border-slate-400 mb-3"
+              placeholder="applicant@email.com"
+            />
+            <label className="text-xs text-slate-500 uppercase tracking-wide mb-1.5 block">Subject</label>
+            <input
+              type="text"
+              value={subject}
+              onChange={(e) => setSubject(e.target.value)}
+              className="w-full border border-slate-200 rounded-xl px-3 py-2.5 text-sm text-slate-700 bg-white focus:outline-none focus:border-slate-400 mb-3"
+            />
+            <label className="text-xs text-slate-500 uppercase tracking-wide mb-1.5 block">Body</label>
+            <textarea
+              value={body}
+              onChange={(e) => {
+                setBody(e.target.value);
+                setBodyEdited(true);
+              }}
+              rows={8}
+              className="w-full border border-slate-200 rounded-xl px-3 py-2.5 text-sm text-slate-700 bg-white resize-none focus:outline-none focus:border-slate-400"
+            />
+            <p className="text-[11px] text-slate-400 mt-2">
+              Sent in the branded 100 Collection template. Headline above the body: “{REJECTION_HEADLINE}”.
+            </p>
+          </div>
+        )}
+
+        {error && (
+          <div className="text-sm text-red-700 bg-red-50 border border-red-100 rounded-xl px-3 py-2 mb-4">{error}</div>
+        )}
+
         <div className="flex gap-3">
           <button onClick={onClose} className="flex-1 px-4 py-2 text-sm border border-slate-200 rounded-lg text-slate-600 hover:bg-slate-50">Cancel</button>
-          <button onClick={handleReject} disabled={loading}
+          <button onClick={handleReject} disabled={loading || !emailReady}
             className="flex-1 px-4 py-2 text-sm bg-red-600 text-white rounded-lg hover:bg-red-700 disabled:opacity-60 font-medium">
-            {loading ? "Rejecting…" : "Reject"}
+            {loading ? "Rejecting…" : emailApplicant ? "Reject and send" : "Reject"}
           </button>
         </div>
       </div>
@@ -674,11 +865,58 @@ function CreateNewPartnerDialog({ app, onClose, onSuccess }) {
 }
 
 // ─── Detail View ───────────────────────────────────────────────────────────────
-function isValidEmail(value) {
-  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(value || "").trim());
+function PreviouslyRejectedBadge({ prior }) {
+  if (!prior) return null;
+  const when = prior.rejectedAt ? new Date(prior.rejectedAt).toLocaleDateString() : "";
+  const title = [
+    when ? `Rejected ${formatWhen(prior.rejectedAt)}` : "Previously rejected",
+    prior.reason || "",
+  ].filter(Boolean).join(" — ");
+  return (
+    <span
+      title={title}
+      className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-red-50 text-red-700 border border-red-200 inline-flex items-center gap-1"
+    >
+      <AlertTriangle className="w-2.5 h-2.5" />
+      Previously rejected{when ? ` ${when}` : ""}
+    </span>
+  );
 }
 
-function ApplicationDetail({ app, onBack, onAction, onRestore, onDelete, onToggleArchive }) {
+function PreviouslyRejectedBanner({ prior, onOpen }) {
+  if (!prior) return null;
+  const when = formatWhen(prior.rejectedAt);
+  const matchLead = prior.matchedOn === "email_and_listing_url"
+    ? "Same email and property URL as an application"
+    : "Same email as an application";
+  return (
+    <div className="px-6 py-4 bg-red-50 border-b border-red-100">
+      <div className="flex items-center gap-2 text-sm font-semibold text-red-800">
+        <AlertTriangle className="w-4 h-4" />
+        Previously rejected
+      </div>
+      <p className="text-sm text-red-900/90 mt-1">
+        {when ? `${matchLead} rejected on ${when}.` : `${matchLead} that was previously rejected.`}
+        {" "}This submission is still open — it was not auto-rejected.
+      </p>
+      <p className="text-sm text-slate-700 mt-2 whitespace-pre-wrap">
+        <span className="font-semibold text-slate-500">Reason / notes: </span>
+        {prior.reason || "None recorded"}
+      </p>
+      {prior.applicationId && (
+        <button
+          type="button"
+          onClick={() => onOpen?.(prior.applicationId)}
+          className="mt-2 text-xs font-semibold text-red-800 underline underline-offset-2 hover:text-red-950"
+        >
+          View earlier application
+        </button>
+      )}
+    </div>
+  );
+}
+
+function ApplicationDetail({ app, applications = [], onBack, onAction, onRestore, onDelete, onToggleArchive, onOpenApplication }) {
   const qc = useQueryClient();
   const [dialog, setDialog] = useState(null); // "approve" | "reject" | "more_info" | "interview"
   const [toast, setToast] = useState(null);
@@ -717,6 +955,7 @@ function ApplicationDetail({ app, onBack, onAction, onRestore, onDelete, onToggl
   const tt = TYPE_STYLES[app.applicant_type] || TYPE_STYLES.property_manager;
   const TypeIcon = tt.icon;
   const isArchived = Boolean(app.archived);
+  const priorRejection = priorRejectionFor(app, applications);
 
   const showToast = (msg) => {
     setToast(msg);
@@ -805,6 +1044,7 @@ function ApplicationDetail({ app, onBack, onAction, onRestore, onDelete, onToggl
                 <span className="font-semibold text-[#0D1B2A]">{app.full_name}</span>
                 <StatusPill value={app.status} label={st.label} />
                 <StatusPill variant="brand" label={tt.label} icon={<TypeIcon className="w-3 h-3" />} />
+                <PreviouslyRejectedBadge prior={priorRejection} />
                 {isArchived && (
                   <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-200">
                     Archived
@@ -860,6 +1100,13 @@ function ApplicationDetail({ app, onBack, onAction, onRestore, onDelete, onToggl
                 </div>
               )}
               <div className="text-xs text-slate-400 mt-0.5">{new Date(app.created_date).toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric" })}</div>
+              {app.status === "rejected" && typeof app.rejection_email_sent === "boolean" && (
+                <div className="mt-2 text-xs text-slate-500">
+                  {app.rejection_email_sent
+                    ? `Rejection email sent${app.rejection_email_sent_at ? ` ${formatWhen(app.rejection_email_sent_at)}` : ""}.`
+                    : "Rejected with no email to the applicant."}
+                </div>
+              )}
               {(app.interview_invited_at || app.status === "interview_invited") && (
                 <div className="mt-2 text-xs text-purple-700 bg-purple-50 border border-purple-100 rounded-lg px-2.5 py-1.5 inline-flex items-center gap-1.5">
                   <CalendarClock className="w-3.5 h-3.5 flex-shrink-0" />
@@ -961,6 +1208,8 @@ function ApplicationDetail({ app, onBack, onAction, onRestore, onDelete, onToggl
           )}
           </div>
         </div>
+
+        <PreviouslyRejectedBanner prior={priorRejection} onOpen={onOpenApplication} />
 
         {/* Details Grid */}
         <div className="p-6 grid grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-5">
@@ -1116,9 +1365,11 @@ function ApplicationDetail({ app, onBack, onAction, onRestore, onDelete, onToggl
         {app.admin_notes && (
           <div className="px-6 pb-5">
             <div className="text-[10px] font-semibold text-slate-400 uppercase tracking-wide mb-2">
-              {app.status === "interview_invited" || app.interview_invited_at
-                ? "Invite message / admin notes"
-                : "Legacy admin notes"}
+              {app.status === "rejected"
+                ? "Rejection notes"
+                : app.status === "interview_invited" || app.interview_invited_at
+                  ? "Invite message / admin notes"
+                  : "Legacy admin notes"}
             </div>
             <div className="bg-amber-50 border border-amber-100 rounded-xl p-4 text-sm text-slate-600 leading-relaxed">{app.admin_notes}</div>
           </div>
@@ -1168,6 +1419,7 @@ export default function AdminApplications({ embedded = false }) {
   const [showArchived, setShowArchived] = useState(false);
   const [busyArchiveId, setBusyArchiveId] = useState(null);
   const [testInterviewOpen, setTestInterviewOpen] = useState(false);
+  const [openedApp, setOpenedApp] = useState(null);
   const qc = useQueryClient();
   const { user } = useAuth();
 
@@ -1260,17 +1512,41 @@ export default function AdminApplications({ embedded = false }) {
     showToast(`${n} spam application${n === 1 ? "" : "s"} hard-deleted.`);
   };
 
+  const openApplication = async (id) => {
+    if (!id) return;
+    const found = applications.find((a) => a.id === id);
+    if (found) {
+      setOpenedApp(null);
+      setSelected(id);
+      return;
+    }
+    try {
+      const row = await base44.entities.PartnerApplication.get(id);
+      const record = row?.id ? row : row?.data;
+      if (!record?.id) {
+        showToast("Earlier application could not be opened.");
+        return;
+      }
+      setOpenedApp(record);
+      setSelected(record.id);
+    } catch (e) {
+      showToast(e?.message || "Earlier application could not be opened.");
+    }
+  };
+
   if (selected) {
-    const app = applications.find(a => a.id === selected);
+    const app = applications.find(a => a.id === selected) || (openedApp?.id === selected ? openedApp : null);
     if (app) {
       return (
         <ApplicationDetail
           app={app}
+          applications={applications}
           onBack={() => setSelected(null)}
           onAction={() => { qc.invalidateQueries(["partner-applications"]); setSelected(null); }}
           onRestore={handleRestoreSpam}
           onDelete={handleDeleteSpam}
           onToggleArchive={handleToggleArchive}
+          onOpenApplication={openApplication}
         />
       );
     }
@@ -1344,7 +1620,7 @@ export default function AdminApplications({ embedded = false }) {
           {["all", "pending", "interview_invited", "approved", "rejected", "invited", "spam_review"].map(s => (
             <button key={s} onClick={() => { setStatusFilter(s); setShowArchived(false); }}
               className={`text-xs px-3 py-1.5 rounded-full border capitalize transition-all ${!showArchived && statusFilter === s ? "bg-[#0D1B2A] text-white border-[#0D1B2A]" : "border-slate-200 text-slate-600 hover:border-slate-400"}`}>
-              {s === "spam_review" ? `Spam (${counts.spam})` : s}
+              {s === "spam_review" ? `Spam (${counts.spam})` : s === "rejected" ? `Rejected (${counts.rejected})` : s}
             </button>
           ))}
           <button
@@ -1404,6 +1680,7 @@ export default function AdminApplications({ embedded = false }) {
               const tt = TYPE_STYLES[app.applicant_type] || TYPE_STYLES.property_manager;
               const TypeIcon = tt.icon;
               const isArchived = Boolean(app.archived);
+              const priorRejection = priorRejectionFor(app, applications);
               return (
                 <div key={app.id} className="flex items-center gap-3 px-6 py-4 hover:bg-slate-50/60 transition-colors">
                 <button onClick={() => setSelected(app.id)} className="flex-1 min-w-0 text-left">
@@ -1416,6 +1693,7 @@ export default function AdminApplications({ embedded = false }) {
                         <span className="font-medium text-sm text-[#0D1B2A]">{app.full_name}</span>
                         <StatusPill value={app.status} label={st.label} />
                         <StatusPill variant="brand" label={tt.label} icon={<TypeIcon className="w-2.5 h-2.5" />} />
+                        <PreviouslyRejectedBadge prior={priorRejection} />
                         {isArchived && (
                           <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-200">
                             Archived

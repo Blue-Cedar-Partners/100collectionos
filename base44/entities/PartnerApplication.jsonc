@@ -131,7 +131,46 @@
     },
     "admin_notes": {
       "type": "string",
-      "description": "Internal notes / reject reason / more info request"
+      "description": "Internal notes / reject reason / more info request. On rejection this is the admin's notes. It is included in the applicant email only when the admin turns email on and has not replaced the message."
+    },
+    "rejected_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "When an admin set status to rejected. Absent on rejections made before this field existed; readers fall back to updated_date. Optional and additive."
+    },
+    "rejection_email_sent": {
+      "type": "boolean",
+      "description": "Whether the admin emailed the applicant about this rejection. False means the rejection was saved with no applicant email or in-app notification. Absent on older rejections (those emails were sent automatically and this flag was not recorded)."
+    },
+    "rejection_email_sent_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "When the rejection email was sent. Null or absent when no rejection email was sent."
+    },
+    "previously_rejected": {
+      "type": "boolean",
+      "description": "True when this submission matches an earlier rejected application for the same email. Informational only — status stays whatever the admin (or intake) set. Absent means unknown or no match was recorded."
+    },
+    "prior_rejection_application_id": {
+      "type": "string",
+      "description": "PartnerApplication id of the earlier rejected record this submission was matched to."
+    },
+    "prior_rejection_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "When that earlier application was rejected (rejected_at, otherwise the earlier record's updated_date)."
+    },
+    "prior_rejection_reason": {
+      "type": "string",
+      "description": "Admin notes / reason copied from the earlier rejection at the time this submission arrived."
+    },
+    "prior_rejection_matched_on": {
+      "type": "string",
+      "enum": [
+        "email",
+        "email_and_listing_url"
+      ],
+      "description": "email = same address only. email_and_listing_url = same address and a submitted property URL."
     },
     "owner_user_id": {
       "type": "string",
