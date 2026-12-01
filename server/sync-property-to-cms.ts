@@ -148,6 +148,29 @@ export async function syncPropertyRecordToCms(
     updated_at: new Date().toISOString(),
     synced_at: new Date().toISOString(),
   };
+
+  const setStr = (cmsKey: string, value: unknown) => {
+    if (value === undefined) return;
+    patch[cmsKey] = asString(value);
+  };
+  const setNumStr = (cmsKey: string, value: unknown) => {
+    if (value === undefined) return;
+    if (value === null || value === "") {
+      patch[cmsKey] = null;
+      return;
+    }
+    patch[cmsKey] = String(value);
+  };
+  const setCoord = (cmsKey: string, value: unknown) => {
+    if (value === undefined) return;
+    if (value === null || value === "") {
+      patch[cmsKey] = null;
+      return;
+    }
+    const n = Number(value);
+    patch[cmsKey] = Number.isFinite(n) ? n : null;
+  };
+
   if (name) {
     patch.name = name;
     patch.property_name = name;
@@ -167,30 +190,101 @@ export async function syncPropertyRecordToCms(
   }
   if (asString(source.url)) patch.url = asString(source.url);
   if (asString(source.vrm_url)) patch.vrm_url = asString(source.vrm_url);
-  if (asString(source.address)) patch.address = asString(source.address);
-  if (asString(source.location_full)) patch.location_full = asString(source.location_full);
-  if (asString(source.location_city)) patch.location_city = asString(source.location_city);
-  if (asString(source.location_state)) patch.location_state = asString(source.location_state);
-  // Allow clearing SEO overrides with empty string → null
+  if (asString(source.hundred_collection_url) || asString(source.onehundred_url)) {
+    patch.hundred_collection_url =
+      asString(source.hundred_collection_url) || asString(source.onehundred_url);
+  }
+
+  // Location / geo — allow explicit clears from property detail editors.
+  if (source.address !== undefined) patch.address = asString(source.address);
+  if (source.location_full !== undefined) patch.location_full = asString(source.location_full);
+  if (source.location_city !== undefined) patch.location_city = asString(source.location_city);
+  if (source.location_state !== undefined) patch.location_state = asString(source.location_state);
+  if (source.location_country !== undefined) patch.location_country = asString(source.location_country);
+  setCoord("latitude", source.latitude);
+  setCoord("longitude", source.longitude);
+
+  // SEO + copy
   if (source.seo_title !== undefined) patch.seo_title = asString(source.seo_title);
   if (source.seo_description !== undefined) patch.seo_description = asString(source.seo_description);
-  if (source.excerpt !== undefined) patch.excerpt = asString(source.excerpt);
-  if (source.text !== undefined) patch.text = asString(source.text);
-  if (source.headline !== undefined) patch.headline = asString(source.headline);
-  if (source.latitude != null && source.latitude !== "") patch.latitude = Number(source.latitude);
-  if (source.longitude != null && source.longitude !== "") patch.longitude = Number(source.longitude);
-  if (source.bedrooms != null) patch.bedrooms = String(source.bedrooms);
-  if (source.bathrooms != null) patch.bathrooms = String(source.bathrooms);
-  if (source.sleeps != null || source.occupancy != null) {
-    const sleeps = source.sleeps ?? source.occupancy;
-    patch.sleeps = String(sleeps);
-    patch.occupancy = String(sleeps);
+  if (source.excerpt !== undefined || source.short_summary !== undefined) {
+    const excerpt = asString(source.excerpt ?? source.short_summary);
+    patch.excerpt = excerpt;
+    patch.short_summary = excerpt;
   }
-  if (asString(source.property_type) || asString(source.house_type)) {
-    const t = asString(source.property_type) || asString(source.house_type);
+  if (source.text !== undefined || source.description !== undefined) {
+    const text = asString(source.text ?? source.description);
+    patch.text = text;
+    patch.description = text;
+  }
+  if (source.headline !== undefined) patch.headline = asString(source.headline);
+  if (source.unique_feature !== undefined || source.unique_features !== undefined) {
+    const u = asString(source.unique_feature ?? source.unique_features);
+    patch.unique_feature = u;
+    patch.unique_features = u;
+  }
+  if (source.why_onehundred !== undefined || source.why_100_collection !== undefined) {
+    const w = asString(source.why_onehundred ?? source.why_100_collection);
+    patch.why_onehundred = w;
+    patch.why_100_collection = w;
+  }
+  setStr("best_fit_guest", source.best_fit_guest);
+  setStr("design_style_notes", source.design_style_notes);
+  setStr("designed_by", source.designed_by);
+  setStr("designer_name", source.designer_name);
+  if (source.internal_notes !== undefined || source.propdescription !== undefined) {
+    const notes = asString(source.internal_notes ?? source.propdescription);
+    patch.internal_notes = notes;
+    patch.propdescription = notes;
+  }
+
+  // Specs
+  setNumStr("bedrooms", source.bedrooms);
+  setNumStr("bathrooms", source.bathrooms);
+  setNumStr("half_bathrooms", source.half_bathrooms);
+  if (source.sleeps !== undefined || source.occupancy !== undefined) {
+    const sleeps = source.sleeps ?? source.occupancy;
+    setNumStr("sleeps", sleeps);
+    setNumStr("occupancy", sleeps);
+  }
+  if (source.property_type !== undefined || source.house_type !== undefined) {
+    const t = asString(source.property_type ?? source.house_type);
     patch.property_type = t;
     patch.house_type = t;
   }
+
+  // Ops / publishing metadata
+  setStr("onboarding_status", source.onboarding_status);
+  setStr("photography_status", source.photography_status);
+  if (source.launch_date !== undefined) patch.launch_date = asString(source.launch_date);
+  if (source.removal_date !== undefined) patch.removal_date = asString(source.removal_date);
+  if (source.pet_friendly !== undefined) {
+    patch.pet_friendly =
+      source.pet_friendly === true ||
+      source.pet_friendly === "true" ||
+      source.pet_friendly === 1 ||
+      source.pet_friendly === "1";
+  }
+  if (source.pet_policy_url !== undefined) patch.pet_policy_url = asString(source.pet_policy_url);
+  if (source.archived_at !== undefined) patch.archived_at = source.archived_at || null;
+  if (source.archived_by_user_id !== undefined) {
+    patch.archived_by_user_id = asString(source.archived_by_user_id);
+  }
+
+  // Taxonomies / amenities
+  if (source.amenities !== undefined) {
+    patch.amenities = asPhotoList(source.amenities) || [];
+  }
+  if (source.filtered_amenities !== undefined) {
+    patch.filtered_amenities = asPhotoList(source.filtered_amenities) || [];
+  }
+  if (source.categories !== undefined) {
+    patch.categories = asPhotoList(source.categories) || [];
+  }
+  if (source.prop_categories !== undefined) {
+    patch.prop_categories = asPhotoList(source.prop_categories) || [];
+  }
+
   if (base44Id) patch.base44_property_id = base44Id;
   if (supabaseId) patch.supabase_property_id = supabaseId;
   if (asString(source.slug) || name) patch.slug = asString(source.slug) || slugify(name);

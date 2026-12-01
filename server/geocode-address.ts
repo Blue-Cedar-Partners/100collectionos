@@ -259,6 +259,27 @@ export async function handleGeocodePropertyAddress(req: any, res: any, body: any
     }
   }
 
+  // Neon cms.properties is SoT for public property pages.
+  let cmsUpdated = false;
+  try {
+    const { syncPropertyRecordToCms } = await import("./sync-property-to-cms.js");
+    const cmsResult = await syncPropertyRecordToCms(
+      {
+        id: propertyId,
+        address,
+        latitude,
+        longitude,
+        listing_url: listingUrl || undefined,
+        vrm_url: listingUrl || undefined,
+        supabase_property_id: sbId || undefined,
+      },
+      { base44Id: propertyId, supabaseId: sbId || null }
+    );
+    cmsUpdated = !!(cmsResult && "ok" in cmsResult && cmsResult.ok);
+  } catch (e: any) {
+    console.warn("[geocodePropertyAddress] cms sync failed", e?.message || e);
+  }
+
   return json(res, 200, {
     geocoded,
     cleared: !address,
@@ -266,5 +287,6 @@ export async function handleGeocodePropertyAddress(req: any, res: any, body: any
     longitude,
     provider,
     supabase_updated: supabaseUpdated,
+    cms_updated: cmsUpdated,
   });
 }

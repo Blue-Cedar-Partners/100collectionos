@@ -18,10 +18,28 @@ export default function PropertyDetailsModal({ property, onClose }) {
   });
 
   const updateMut = useMutation({
-    mutationFn: (data) => base44.entities.Property.update(property.id, data),
+    mutationFn: async (data) => {
+      // Neon-first: Property.update syncs cms.properties via neon-entities.
+      const updated = await base44.entities.Property.update(property.id, data);
+      const sbId = property.supabase_property_id || property._supabaseRowId;
+      const lookupUrl = property.listing_url || property.vrm_url;
+      if (sbId || lookupUrl) {
+        await base44.functions
+          .invoke("supabaseProperties", {
+            action: "update",
+            id: sbId || undefined,
+            url: lookupUrl || undefined,
+            data,
+          })
+          .catch((e) => console.warn("[PropertyDetailsModal] neon mirror failed", e?.message || e));
+      }
+      return updated;
+    },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["all-properties-partners"] });
       qc.invalidateQueries({ queryKey: ["property", property.id] });
+      qc.invalidateQueries({ queryKey: ["cms-properties"] });
+      qc.invalidateQueries({ queryKey: ["propertiesbase44"] });
       onClose();
     },
   });

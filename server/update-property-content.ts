@@ -302,7 +302,13 @@ export async function handleUpdatePropertyContent(req: any, res: any, body: any 
     cmsPatch.house_type = property_type;
   }
   if (address !== undefined) cmsPatch.address = address || null;
-  if (location_full !== undefined) cmsPatch.location_full = location_full || null;
+  if (location_full !== undefined) {
+    cmsPatch.location_full = location_full || null;
+    // Destination editor stores the market name in location_full — keep CMS
+    // market/destination aligned so public pages pick up the change.
+    cmsPatch.market = location_full || null;
+    cmsPatch.destination = location_full || null;
+  }
   if (best_fit_guest !== undefined) cmsPatch.best_fit_guest = best_fit_guest;
   if (design_style_notes !== undefined) cmsPatch.design_style_notes = design_style_notes;
   if (headline !== undefined) cmsPatch.headline = headline;

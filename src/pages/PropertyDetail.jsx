@@ -285,9 +285,10 @@ function SyncSingleToSupabaseButton({ propertyId, propertyName }) {
 const MIRROR_FIELDS = new Set([
   "property_name", "market", "address", "property_type", "bedrooms",
   "bathrooms", "half_bathrooms", "sleeps", "status", "onboarding_status", "photography_status",
-  "launch_date", "vrm_url", "portal_visible", "excerpt", "text",
-  "seo_title", "seo_description",
-  "unique_feature", "internal_notes", "partner_name", "partner_id",
+  "launch_date", "vrm_url", "listing_url", "portal_visible", "excerpt", "text",
+  "seo_title", "seo_description", "headline",
+  "unique_feature", "why_onehundred", "amenities", "internal_notes",
+  "partner_name", "partner_id", "latitude", "longitude",
 ]);
 
 export default function PropertyDetail() {
@@ -428,15 +429,17 @@ export default function PropertyDetail() {
     if (res.data?.property) {
       queryClient.setQueryData(["supabase-property", sbQueryKey], res.data.property);
       queryClient.invalidateQueries({ queryKey: ["propertiesbase44"] });
+      queryClient.invalidateQueries({ queryKey: ["cms-properties"] });
     }
     // Mirror the edit to the Base44 Property entity so Base44-backed views
     // (PartnerDetail Properties tab, partner property counts) reflect the
-    // change instead of showing a stale value after the Supabase save.
+    // change. neon-entities Property.update also syncs Neon cms.properties.
     if (baseProperty && MIRROR_FIELDS.has(field)) {
       try {
         await base44.entities.Property.update(propertyId, { [field]: value });
         queryClient.invalidateQueries({ queryKey: ["property", propertyId] });
         queryClient.invalidateQueries({ queryKey: ["partner-properties"] });
+        queryClient.invalidateQueries({ queryKey: ["cms-properties"] });
       } catch {}
     }
   }, [hasSbId, sbId, sbQueryKey, supabaseProperty, lookupUrl, propertyId, queryClient, baseProperty, isLoadingSb]);

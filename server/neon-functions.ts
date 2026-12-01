@@ -70,6 +70,10 @@ const PROP_ALIASES: Record<string, string> = {
   sleeps: "occupancy",
   property_type: "house_type",
   internal_notes: "propdescription",
+  why_100_collection: "why_onehundred",
+  unique_features: "unique_feature",
+  short_summary: "excerpt",
+  description: "text",
 };
 
 function unwrap(row: any) {
@@ -197,6 +201,17 @@ function fromSupabase(row: any) {
     seo_description: source.seo_description ?? null,
     property_image: source.property_image,
     images: parseImages(source.images),
+    amenities: (() => {
+      const raw = source.amenities || source.prop_categories || source.categories;
+      if (!raw) return [];
+      if (Array.isArray(raw)) return raw;
+      try {
+        const parsed = typeof raw === "string" ? JSON.parse(raw) : raw;
+        return Array.isArray(parsed) ? parsed : [];
+      } catch {
+        return [];
+      }
+    })(),
     vrm_url: source.vrm_url,
     last_scan: source.last_scan,
     last_page_check_at: source.last_page_check_at,
@@ -588,6 +603,13 @@ function toPropertyRecord(data: any) {
   if (data?.listing_url && !record.vrm_url) record.vrm_url = data.listing_url;
   if (data?.status !== undefined && record.active === undefined) {
     record.active = data.status === "active";
+  }
+
+  // Amenities editor → propertiesbase44 stores these as categories mirrors.
+  if (Array.isArray(data?.amenities)) {
+    const amenities = data.amenities.map((a: any) => String(a || "").trim()).filter(Boolean);
+    record.categories = JSON.stringify(amenities);
+    record.prop_categories = JSON.stringify(amenities);
   }
 
   // Map portal Property photo_urls → public images when callers pass entity-shaped data.
