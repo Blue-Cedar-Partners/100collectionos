@@ -1,23 +1,43 @@
-import React, { useState, useRef, useCallback, useEffect } from "react";
+import React, { useState, useRef, useCallback, useEffect, useMemo } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 import { Trash2, Plus, ImageIcon, GripVertical, UploadCloud } from "lucide-react";
 import { normalizeStorageUrl } from "@/lib/supabase";
 import { compressImage } from "@/lib/imageCompression";
 import { getImageUrl } from "@/lib/imageUrl";
 import { uploadPropertyImage } from "@/lib/propertyImagesBlob";
+import { base44 } from "@/api/base44Client";
+import { cms } from "@/lib/cms";
 import {
   Dialog,
   DialogContent,
   DialogHeader,
   DialogTitle,
   DialogFooter,
+  DialogDescription,
 } from "@/components/ui/dialog";
 import AiPhotoPullButton from "./AiPhotoPullButton";
 import PasteHtmlButton from "./PasteHtmlButton";
 import { syncPropertyGalleryImages } from "@/lib/syncPropertyGalleryImages";
 import { buildAltTextMap, getGalleryAlt } from "@/hooks/usePropertyAltTexts";
+
+function altsForGallery(images, photoUrls, photoAltTexts) {
+  const map = buildAltTextMap(
+    Array.isArray(photoUrls) && photoUrls.length ? photoUrls : images,
+    photoAltTexts
+  );
+  return (Array.isArray(images) ? images : []).map((url, i) => {
+    if (!url) return "";
+    if (map.has(url)) return map.get(url) || "";
+    const normalized = normalizeStorageUrl(url) || url;
+    if (map.has(normalized)) return map.get(normalized) || "";
+    // Fall back to parallel index when photo_urls matches gallery order.
+    if (Array.isArray(photoAltTexts) && photoAltTexts[i]) return String(photoAltTexts[i]);
+    return "";
+  });
+}
 
 /**
  * Editable image gallery backed by the `propertiesbase44.images` column.
@@ -38,12 +58,11 @@ export default function SupabaseImagesGallery({
   /** Admin-only AI / HTML import buttons. Portal partners get reorder/remove/upload only. */
   showImportTools = true,
 }) {
-  const altTextMap = buildAltTextMap(
-    Array.isArray(photoUrls) && photoUrls.length ? photoUrls : propImages,
-    photoAltTexts
-  );
   const queryClient = useQueryClient();
   const [localImages, setLocalImages] = useState(propImages);
+  const [localAlts, setLocalAlts] = useState(() =>
+    altsForGallery(propImages, photoUrls, photoAltTexts)
+  );
   const [linkedSbId, setLinkedSbId] = useState(supabasePropertyId || null);
   const [addOpen, setAddOpen] = useState(false);
   const [newUrl, setNewUrl] = useState("");
@@ -56,18 +75,44 @@ export default function SupabaseImagesGallery({
   const [deletingIndex, setDeletingIndex] = useState(null);
   const dragSourceRef = useRef(null);
   const [dragOverIndex, setDragOverIndex] = useState(null);
+  const [altEdit, setAltEdit] = useState(null); // { index, url, value }
+  const [savingAlt, setSavingAlt] = useState(false);
+
+  const altTextMap = useMemo(() => {
+    const map = new Map();
+    localImages.forEach((url, i) => {
+      const alt = String(localAlts[i] || "").trim();
+      if (!url || !alt) return;
+      map.set(url, alt);
+      const normalized = normalizeStorageUrl(url) || url;
+      if (normalized && normalized !== url) map.set(normalized, alt);
+    });
+    return map;
+  }, [localImages, localAlts]);
 
   // Sync local state when the prop changes (after Supabase update resolves)
   useEffect(() => {
     setLocalImages(propImages);
-  }, [propImages]);
+    setLocalAlts(altsForGallery(propImages, photoUrls, photoAltTexts));
+  }, [propImages, photoUrls, photoAltTexts]);
 
   useEffect(() => {
     setLinkedSbId(supabasePropertyId || null);
   }, [supabasePropertyId]);
 
+  const invalidatePropertyQueries = useCallback(() => {
+    queryClient.invalidateQueries({ queryKey: ["supabase-property", sbQueryKey] });
+    queryClient.invalidateQueries({ queryKey: ["propertiesbase44"] });
+    queryClient.invalidateQueries({ queryKey: ["properties"] });
+    queryClient.invalidateQueries({ queryKey: ["my-linked-properties"] });
+    if (propertyId) {
+      queryClient.invalidateQueries({ queryKey: ["property", propertyId] });
+      queryClient.invalidateQueries({ queryKey: ["property-alt-texts", propertyId] });
+    }
+  }, [queryClient, sbQueryKey, propertyId]);
+
   // Persist to propertiesbase44.images + Property.photo_urls (create/link row if needed)
-  const saveImages = useCallback(async (newImages) => {
+  const saveImages = useCallback(async (newImages, nextAlts = localAlts) => {
     setSaving(true);
     try {
       const result = await syncPropertyGalleryImages({
@@ -84,22 +129,90 @@ export default function SupabaseImagesGallery({
       if (result.property) {
         queryClient.setQueryData(["supabase-property", sbQueryKey], result.property);
       }
-      queryClient.invalidateQueries({ queryKey: ["supabase-property", sbQueryKey] });
-      queryClient.invalidateQueries({ queryKey: ["propertiesbase44"] });
-      queryClient.invalidateQueries({ queryKey: ["properties"] });
-      queryClient.invalidateQueries({ queryKey: ["my-linked-properties"] });
+      // Keep alt texts aligned with the saved gallery order.
       if (propertyId) {
-        queryClient.invalidateQueries({ queryKey: ["property", propertyId] });
+        const aligned = newImages.map((url, i) => String(nextAlts[i] || "").trim());
+        await base44.entities.Property.update(propertyId, {
+          photo_urls: newImages,
+          photo_alt_texts: aligned,
+        });
+        const cmsId = `base44:${propertyId}`;
+        await cms.update("properties", cmsId, {
+          images: newImages,
+          photo_urls: newImages,
+          photo_alt_texts: aligned,
+          property_image: newImages[0] || null,
+          photo_count: String(newImages.length),
+        }).catch(() => {});
+        setLocalAlts(aligned);
       }
+      invalidatePropertyQueries();
     } catch (e) {
       console.error("[SupabaseImagesGallery] save failed:", e?.message || e);
       // Revert optimistic reorder/edits when Neon write fails.
       setLocalImages(propImages);
+      setLocalAlts(altsForGallery(propImages, photoUrls, photoAltTexts));
       window.alert(e?.message || "Could not save photo order. Please try again.");
     } finally {
       setSaving(false);
     }
-  }, [linkedSbId, supabasePropertyId, propertyId, seedProperty, listingUrl, sbQueryKey, queryClient, onSupabaseId]);
+  }, [
+    linkedSbId,
+    supabasePropertyId,
+    propertyId,
+    seedProperty,
+    listingUrl,
+    sbQueryKey,
+    queryClient,
+    onSupabaseId,
+    localAlts,
+    propImages,
+    photoUrls,
+    photoAltTexts,
+    invalidatePropertyQueries,
+  ]);
+
+  const openAltEditor = (index) => {
+    const url = localImages[index];
+    if (!url) return;
+    setAltEdit({
+      index,
+      url,
+      value: String(localAlts[index] || "").trim() || getGalleryAlt(altTextMap, url, index, propertyName),
+    });
+  };
+
+  const saveAltText = async () => {
+    if (!altEdit) return;
+    const { index, value } = altEdit;
+    const nextAlts = localImages.map((_, i) =>
+      i === index ? String(value || "").trim() : String(localAlts[i] || "").trim()
+    );
+    setLocalAlts(nextAlts);
+    setSavingAlt(true);
+    try {
+      if (propertyId) {
+        await base44.entities.Property.update(propertyId, {
+          photo_urls: localImages,
+          photo_alt_texts: nextAlts,
+        });
+        await cms.update("properties", `base44:${propertyId}`, {
+          images: localImages,
+          photo_urls: localImages,
+          photo_alt_texts: nextAlts,
+          property_image: localImages[0] || null,
+          photo_count: String(localImages.length),
+        }).catch(() => {});
+      }
+      invalidatePropertyQueries();
+      setAltEdit(null);
+    } catch (e) {
+      console.error("[SupabaseImagesGallery] alt save failed:", e?.message || e);
+      window.alert(e?.message || "Could not save alt text. Please try again.");
+    } finally {
+      setSavingAlt(false);
+    }
+  };
 
   // Upload files via the Add Image dialog
   const handleFiles = useCallback(async (files) => {
@@ -113,15 +226,17 @@ export default function SupabaseImagesGallery({
       }
       if (urls.length > 0) {
         const updated = [...localImages, ...urls];
+        const updatedAlts = [...localAlts, ...urls.map(() => "")];
         setLocalImages(updated);
-        await saveImages(updated);
+        setLocalAlts(updatedAlts);
+        await saveImages(updated, updatedAlts);
       }
       setAddOpen(false);
     } catch {
     } finally {
       setUploading(false);
     }
-  }, [localImages, saveImages]);
+  }, [localImages, localAlts, saveImages]);
 
   // Upload files dropped directly onto the grid
   const handleDropUpload = useCallback(async (files) => {
@@ -136,23 +251,27 @@ export default function SupabaseImagesGallery({
       }
       if (urls.length > 0) {
         const updated = [...localImages, ...urls];
+        const updatedAlts = [...localAlts, ...urls.map(() => "")];
         setLocalImages(updated);
-        await saveImages(updated);
+        setLocalAlts(updatedAlts);
+        await saveImages(updated, updatedAlts);
       }
     } catch {
     } finally {
       setDropUploading(false);
     }
-  }, [localImages, saveImages]);
+  }, [localImages, localAlts, saveImages]);
 
   // Add image by URL
   const handleAddUrl = async () => {
     if (!newUrl.trim()) return;
     const updated = [...localImages, newUrl.trim()];
+    const updatedAlts = [...localAlts, ""];
     setLocalImages(updated);
+    setLocalAlts(updatedAlts);
     setNewUrl("");
     setAddOpen(false);
-    await saveImages(updated);
+    await saveImages(updated, updatedAlts);
   };
 
   // Delete image by index
@@ -160,8 +279,10 @@ export default function SupabaseImagesGallery({
     if (!confirm("Remove this image?")) return;
     setDeletingIndex(index);
     const updated = localImages.filter((_, i) => i !== index);
+    const updatedAlts = localAlts.filter((_, i) => i !== index);
     setLocalImages(updated);
-    await saveImages(updated);
+    setLocalAlts(updatedAlts);
+    await saveImages(updated, updatedAlts);
     setDeletingIndex(null);
   };
 
@@ -175,9 +296,13 @@ export default function SupabaseImagesGallery({
     const reordered = Array.from(localImages);
     const [moved] = reordered.splice(sourceIndex, 1);
     reordered.splice(dropIndex, 0, moved);
+    const reorderedAlts = Array.from(localAlts);
+    const [movedAlt] = reorderedAlts.splice(sourceIndex, 1);
+    reorderedAlts.splice(dropIndex, 0, movedAlt);
     setLocalImages(reordered);
+    setLocalAlts(reorderedAlts);
     setReordering(true);
-    saveImages(reordered).finally(() => setReordering(false));
+    saveImages(reordered, reorderedAlts).finally(() => setReordering(false));
   };
 
   return (
@@ -225,8 +350,14 @@ export default function SupabaseImagesGallery({
                 sbQueryKey={sbQueryKey}
                 currentImages={localImages}
                 onImagesChange={async (next) => {
+                  const altByUrl = new Map();
+                  localImages.forEach((u, i) => {
+                    if (u && localAlts[i]) altByUrl.set(u, localAlts[i]);
+                  });
+                  const nextAlts = next.map((u) => altByUrl.get(u) || "");
                   setLocalImages(next);
-                  await saveImages(next);
+                  setLocalAlts(nextAlts);
+                  await saveImages(next, nextAlts);
                 }}
               />
               <PasteHtmlButton
@@ -237,8 +368,14 @@ export default function SupabaseImagesGallery({
                 sbQueryKey={sbQueryKey}
                 currentImages={localImages}
                 onImagesChange={async (next) => {
+                  const altByUrl = new Map();
+                  localImages.forEach((u, i) => {
+                    if (u && localAlts[i]) altByUrl.set(u, localAlts[i]);
+                  });
+                  const nextAlts = next.map((u) => altByUrl.get(u) || "");
                   setLocalImages(next);
-                  await saveImages(next);
+                  setLocalAlts(nextAlts);
+                  await saveImages(next, nextAlts);
                 }}
               />
             </>
@@ -259,50 +396,115 @@ export default function SupabaseImagesGallery({
         </div>
       ) : (
         <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">
-          {localImages.map((url, index) => (
-            <div
-              key={index}
-              className={`relative ${dragOverIndex === index && dragSourceRef.current !== null ? "ring-2 ring-blue-400 rounded-lg" : ""}`}
-              onDragOver={(e) => { e.preventDefault(); setDragOverIndex(index); }}
-              onDrop={(e) => handleDrop(e, index)}
-            >
+          {localImages.map((url, index) => {
+            const alt = getGalleryAlt(altTextMap, url, index, propertyName);
+            const hasCustomAlt = Boolean(String(localAlts[index] || "").trim());
+            return (
               <div
-                draggable
-                onDragStart={() => { dragSourceRef.current = index; }}
-                onDragEnd={() => { dragSourceRef.current = null; setDragOverIndex(null); }}
-                className={`relative group rounded-lg overflow-hidden border bg-gray-50 aspect-video cursor-grab active:cursor-grabbing ${
-                  dragSourceRef.current === index ? "opacity-40" : ""
-                } border-gray-100`}
+                key={index}
+                className={`relative ${dragOverIndex === index && dragSourceRef.current !== null ? "ring-2 ring-blue-400 rounded-lg" : ""}`}
+                onDragOver={(e) => { e.preventDefault(); setDragOverIndex(index); }}
+                onDrop={(e) => handleDrop(e, index)}
               >
-                <img
-                  src={getImageUrl(normalizeStorageUrl(url) || url, "small")}
-                  alt={getGalleryAlt(altTextMap, url, index, propertyName)}
-                  className="w-full h-full object-cover pointer-events-none"
-                  onError={(e) => { e.target.style.display = "none"; }}
-                />
                 <div
-                  className="absolute top-2 left-2 bg-black/40 text-white rounded p-1 opacity-0 group-hover:opacity-100 transition-opacity"
-                  title="Drag to reorder"
+                  draggable
+                  onDragStart={() => { dragSourceRef.current = index; }}
+                  onDragEnd={() => { dragSourceRef.current = null; setDragOverIndex(null); }}
+                  onClick={() => {
+                    // Ignore click that ends a drag-reorder.
+                    if (dragSourceRef.current !== null) return;
+                    openAltEditor(index);
+                  }}
+                  className={`relative group rounded-lg overflow-hidden border bg-gray-50 aspect-video cursor-pointer ${
+                    dragSourceRef.current === index ? "opacity-40" : ""
+                  } border-gray-100`}
+                  title="Click to edit alt text"
                 >
-                  <GripVertical className="w-3.5 h-3.5" />
+                  <img
+                    src={getImageUrl(normalizeStorageUrl(url) || url, "small")}
+                    alt={alt}
+                    className="w-full h-full object-cover pointer-events-none"
+                    onError={(e) => { e.target.style.display = "none"; }}
+                  />
+                  <div
+                    className="absolute top-2 left-2 bg-black/40 text-white rounded p-1 opacity-0 group-hover:opacity-100 transition-opacity cursor-grab active:cursor-grabbing"
+                    title="Drag to reorder"
+                    onClick={(e) => e.stopPropagation()}
+                    onMouseDown={(e) => e.stopPropagation()}
+                  >
+                    <GripVertical className="w-3.5 h-3.5" />
+                  </div>
+                  <button
+                    onClick={(e) => { e.stopPropagation(); e.preventDefault(); handleDelete(index); }}
+                    draggable={false}
+                    disabled={deletingIndex === index}
+                    className="absolute top-2 right-2 bg-red-500 text-white rounded-full p-1 opacity-0 group-hover:opacity-100 transition-opacity hover:bg-red-600 disabled:opacity-50"
+                  >
+                    {deletingIndex === index ? (
+                      <div className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                    ) : (
+                      <Trash2 className="w-3.5 h-3.5" />
+                    )}
+                  </button>
+                  <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/70 to-transparent px-2 py-1.5 opacity-0 group-hover:opacity-100 transition-opacity">
+                    <p className="text-[10px] text-white/90 line-clamp-2 leading-snug">
+                      {hasCustomAlt ? alt : "Add alt text"}
+                    </p>
+                  </div>
                 </div>
-                <button
-                  onClick={(e) => { e.stopPropagation(); e.preventDefault(); handleDelete(index); }}
-                  draggable={false}
-                  disabled={deletingIndex === index}
-                  className="absolute top-2 right-2 bg-red-500 text-white rounded-full p-1 opacity-0 group-hover:opacity-100 transition-opacity hover:bg-red-600 disabled:opacity-50"
-                >
-                  {deletingIndex === index ? (
-                    <div className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                  ) : (
-                    <Trash2 className="w-3.5 h-3.5" />
-                  )}
-                </button>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
+
+      <Dialog
+        open={!!altEdit}
+        onOpenChange={(open) => {
+          if (!open && !savingAlt) setAltEdit(null);
+        }}
+      >
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Edit image alt text</DialogTitle>
+            <DialogDescription>
+              Describe this photo for accessibility and SEO. Shown on the public property page.
+            </DialogDescription>
+          </DialogHeader>
+          {altEdit && (
+            <div className="space-y-3 py-1">
+              <div className="rounded-lg overflow-hidden border border-gray-100 bg-gray-50 aspect-video">
+                <img
+                  src={getImageUrl(normalizeStorageUrl(altEdit.url) || altEdit.url, "medium")}
+                  alt={altEdit.value || "Property photo"}
+                  className="w-full h-full object-cover"
+                />
+              </div>
+              <div>
+                <label className="text-xs font-medium text-gray-600 mb-1 block">
+                  Alt text · photo {altEdit.index + 1}
+                </label>
+                <Textarea
+                  value={altEdit.value}
+                  onChange={(e) => setAltEdit((prev) => (prev ? { ...prev, value: e.target.value } : prev))}
+                  rows={4}
+                  className="text-sm resize-y"
+                  placeholder={`${propertyName} - Photo ${altEdit.index + 1}`}
+                  autoFocus
+                />
+              </div>
+            </div>
+          )}
+          <DialogFooter className="gap-2 sm:gap-0">
+            <Button variant="outline" onClick={() => setAltEdit(null)} disabled={savingAlt}>
+              Cancel
+            </Button>
+            <Button onClick={saveAltText} disabled={savingAlt}>
+              {savingAlt ? "Saving…" : "Save alt text"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={addOpen} onOpenChange={setAddOpen}>
         <DialogContent className="max-w-md">

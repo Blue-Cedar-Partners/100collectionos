@@ -31,8 +31,15 @@ function toSqlValue(column: string, value: unknown) {
   if (value == null || value === "") return null;
   if (typeof value === "string") {
     const trimmed = value.trim();
-    if (!trimmed) return null;
-    if (trimmed.startsWith("{") || trimmed.startsWith("[")) return trimmed;
+    if (!trimmed || trimmed === "[object Object]") return null;
+    if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
+      try {
+        JSON.parse(trimmed);
+        return trimmed;
+      } catch {
+        return JSON.stringify(value);
+      }
+    }
     return JSON.stringify(value);
   }
   return JSON.stringify(value);
@@ -233,9 +240,19 @@ export async function syncPropertyRecordToCms(
   setStr("designed_by", source.designed_by);
   setStr("designer_name", source.designer_name);
   if (source.internal_notes !== undefined || source.propdescription !== undefined) {
-    const notes = asString(source.internal_notes ?? source.propdescription);
-    patch.internal_notes = notes;
-    patch.propdescription = notes;
+    const rawNotes = source.internal_notes ?? source.propdescription;
+    if (rawNotes && typeof rawNotes === "object") {
+      // propertiesbase44.propdescription is often a structured object — keep it as jsonb.
+      patch.propdescription = rawNotes;
+      patch.internal_notes =
+        asString((rawNotes as any).title) ||
+        asString((rawNotes as any).subtitle) ||
+        null;
+    } else {
+      const notes = asString(rawNotes);
+      patch.internal_notes = notes;
+      patch.propdescription = notes;
+    }
   }
 
   // Specs

@@ -6,7 +6,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 import { createPageUrl } from "@/utils";
 import {
-  ArrowLeft, MapPin, Bed, Bath, Users as UsersIcon, ExternalLink, Link as LinkIcon, Check, X, Database, CheckCircle, AlertCircle, Archive, RotateCcw, Sparkles
+  ArrowLeft, MapPin, Bed, Bath, Users as UsersIcon, ExternalLink, Link as LinkIcon, Check, X, Archive, RotateCcw, Sparkles
 } from "lucide-react";
 import { usePropertyAltTexts, buildAltTextMap, getGalleryAlt } from "@/hooks/usePropertyAltTexts";
 import { useToast } from "@/components/ui/use-toast";
@@ -229,54 +229,6 @@ function EditableSlug({ label, prefix, value, onSave, className = "" }) {
   );
 }
 
-function SyncSingleToSupabaseButton({ propertyId, propertyName }) {
-  const [status, setStatus] = useState("idle");
-  const [result, setResult] = useState(null);
-  const { toast } = useToast();
-
-  const handleSync = async () => {
-    setStatus("syncing");
-    setResult(null);
-    try {
-      const res = await base44.functions.invoke("syncPropertyToSupabase", { action: "sync_property", id: propertyId });
-      setResult(res.data);
-      setStatus("success");
-      toast({ title: "Synced to Supabase", description: `"${propertyName}" ${res.data?.action === "created" ? "created" : "updated"} in Supabase.` });
-      setTimeout(() => setStatus("idle"), 5000);
-    } catch (err) {
-      setResult({ error: err.message });
-      setStatus("error");
-      toast({ variant: "destructive", title: "Sync failed", description: err.message });
-      setTimeout(() => setStatus("idle"), 5000);
-    }
-  };
-
-  return (
-    <div className="flex items-center gap-2">
-      <Button
-        variant="outline"
-        size="sm"
-        onClick={handleSync}
-        disabled={status === "syncing"}
-        className="flex items-center gap-2 border-[#0F172A] text-[#0F172A] hover:bg-[#0F172A]/10"
-      >
-        <Database className={`w-4 h-4 ${status === "syncing" ? "animate-spin" : ""}`} />
-        {status === "syncing" ? "Syncing…" : "Sync to Supabase"}
-      </Button>
-      {status === "success" && result && (
-        <span className="flex items-center gap-1.5 text-xs text-green-600">
-          <CheckCircle className="w-3.5 h-3.5" /> Synced
-        </span>
-      )}
-      {status === "error" && result && (
-        <span className="flex items-center gap-1.5 text-xs text-red-500">
-          <AlertCircle className="w-3.5 h-3.5" /> {result.error}
-        </span>
-      )}
-    </div>
-  );
-}
-
 // Fields that exist on both the Supabase propertiesbase44 row and the Base44
 // Property entity under the same name. Inline edits saved to Supabase (source
 // of truth) are mirrored to the Base44 entity so Base44-backed views — e.g.
@@ -336,21 +288,41 @@ export default function PropertyDetail() {
     enabled: !!propertyId && !isLoadingBase,
   });
 
-  // Source of truth = propertiesbase44, overlaid on the Base44 entity.
-  // propertiesbase44 values win when present; null/empty values fall back to the
-  // Base44 entity so sparse Supabase rows don't wipe known data (address, type, etc.).
-  // When no Base44 entity exists (URL id is a Supabase UUID), use the Supabase
-  // property directly as the base.
+  // Merge propertiesbase44 content onto the Base44 entity for display/edit.
+  // Lifecycle fields (status / active / portal_visible / offboarding / archive)
+  // stay authoritative on the Base44 Property — a stale mirror status like
+  // "draft" must not override a live Base44 "active" listing.
   const property = baseProperty
     ? (() => {
         const merged = { ...baseProperty };
         if (supabaseProperty) {
+          const lifecycleKeys = new Set([
+            "status",
+            "active",
+            "portal_visible",
+            "archived_at",
+            "archived_by_user_id",
+            "offboarding_status",
+            "offboarding_reason",
+            "offboarding_initiated_at",
+            "offboarding_initiated_by",
+            "offboarding_approved_at",
+            "offboarding_approved_by",
+            "termination_date",
+            "id",
+            "supabase_property_id",
+          ]);
           for (const [k, v] of Object.entries(supabaseProperty)) {
+            if (lifecycleKeys.has(k)) continue;
             if (v !== null && v !== undefined && v !== "") merged[k] = v;
           }
         }
         merged.listing_url = baseProperty.listing_url;
         merged.vrm_url = supabaseProperty?.vrm_url || baseProperty.vrm_url;
+        merged.status = baseProperty.status || supabaseProperty?.status || merged.status;
+        merged.active = baseProperty.active ?? supabaseProperty?.active ?? merged.active;
+        merged.portal_visible =
+          baseProperty.portal_visible ?? supabaseProperty?.portal_visible ?? merged.portal_visible;
         merged.archived_at = baseProperty.archived_at;
         merged.archived_by_user_id = baseProperty.archived_by_user_id;
         merged.id = baseProperty.id;
@@ -930,7 +902,6 @@ export default function PropertyDetail() {
               <Archive className="w-4 h-4 mr-1.5" /> Archive
             </Button>
           )}
-          <SyncSingleToSupabaseButton propertyId={propertyId} propertyName={property.property_name} />
           {baseProperty?.id && (
             <Button
               variant="outline"
