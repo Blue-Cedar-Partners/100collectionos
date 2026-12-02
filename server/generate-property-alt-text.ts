@@ -192,9 +192,12 @@ export async function ensurePropertyAltTexts(
 }
 
 /** Backfill every property that has photos but missing/short alt arrays. */
-export async function ensureAllPropertyAltTexts(opts: { limit?: number } = {}) {
+export async function ensureAllPropertyAltTexts(
+  opts: { limit?: number; activeOnly?: boolean } = {}
+) {
   const pool = getNeonPool();
-  const limit = Math.min(500, Math.max(1, Number(opts.limit) || 200));
+  const limit = Math.min(5000, Math.max(1, Number(opts.limit) || 1000));
+  const activeOnly = opts.activeOnly !== false;
   const { rows } = await pool.query(
     `SELECT id
      FROM base44.property
@@ -209,9 +212,16 @@ export async function ensureAllPropertyAltTexts(opts: { limit?: number } = {}) {
            WHERE trim(v) = ''
          )
        )
+       AND (
+         $2::boolean = false
+         OR (
+           COALESCE(data->>'status','') = 'active'
+           AND (data->>'archived_at' IS NULL OR data->>'archived_at' IN ('', 'null'))
+         )
+       )
      ORDER BY updated_date DESC NULLS LAST
      LIMIT $1`,
-    [limit]
+    [limit, activeOnly]
   );
 
   const results: Array<{ id: string; filled?: number; error?: string }> = [];

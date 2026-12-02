@@ -162,11 +162,17 @@ export default function PropertyDetail() {
   }, [property, metadataImages]);
 
   // Fill any missing photo alt texts when the partner opens the property
-  usePropertyAltTexts(baseProperty?.id, {
+  const { altTexts: fetchedAltTexts } = usePropertyAltTexts(baseProperty?.id, {
     autoEnsure: !!baseProperty?.id,
     photoUrls: property?.photo_urls || baseProperty?.photo_urls,
     photoAltTexts: property?.photo_alt_texts || baseProperty?.photo_alt_texts,
   });
+  const resolvedPhotoAltTexts = useMemo(() => {
+    if (Array.isArray(fetchedAltTexts) && fetchedAltTexts.some((a) => String(a || "").trim())) {
+      return fetchedAltTexts;
+    }
+    return property?.photo_alt_texts || baseProperty?.photo_alt_texts || [];
+  }, [fetchedAltTexts, property?.photo_alt_texts, baseProperty?.photo_alt_texts]);
 
   const supabaseRowId =
     supabaseProperty?.id ||
@@ -334,7 +340,7 @@ export default function PropertyDetail() {
           <SupabaseImagesGallery
             images={galleryUrls}
             photoUrls={property?.photo_urls || baseProperty?.photo_urls || []}
-            photoAltTexts={property?.photo_alt_texts || baseProperty?.photo_alt_texts || []}
+            photoAltTexts={resolvedPhotoAltTexts}
             propertyName={propertyName || "Property"}
             supabasePropertyId={supabaseRowId ? String(supabaseRowId) : null}
             propertyId={baseProperty?.id || null}

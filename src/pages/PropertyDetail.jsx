@@ -557,17 +557,24 @@ export default function PropertyDetail() {
     property?.internal_notes,
   ]);
 
-  const { generate: generateAltText, isGenerating: isGeneratingAltText } = usePropertyAltTexts(
-    baseProperty?.id,
-    {
-      autoEnsure: true,
-      photoUrls: baseProperty?.photo_urls,
-      photoAltTexts: baseProperty?.photo_alt_texts,
+  const {
+    generate: generateAltText,
+    isGenerating: isGeneratingAltText,
+    altTexts: fetchedAltTexts,
+  } = usePropertyAltTexts(baseProperty?.id, {
+    autoEnsure: true,
+    photoUrls: baseProperty?.photo_urls,
+    photoAltTexts: baseProperty?.photo_alt_texts,
+  });
+  const resolvedPhotoAltTexts = useMemo(() => {
+    if (Array.isArray(fetchedAltTexts) && fetchedAltTexts.some((a) => String(a || "").trim())) {
+      return fetchedAltTexts;
     }
-  );
+    return baseProperty?.photo_alt_texts || [];
+  }, [fetchedAltTexts, baseProperty?.photo_alt_texts]);
   const altTextMap = useMemo(
-    () => buildAltTextMap(baseProperty?.photo_urls, baseProperty?.photo_alt_texts),
-    [baseProperty?.photo_urls, baseProperty?.photo_alt_texts]
+    () => buildAltTextMap(baseProperty?.photo_urls, resolvedPhotoAltTexts),
+    [baseProperty?.photo_urls, resolvedPhotoAltTexts]
   );
 
   const handleGenerateAltText = async () => {
@@ -1267,7 +1274,7 @@ export default function PropertyDetail() {
             listingUrl={property.vrm_url || property.listing_url}
             propertyImages={propertyImagesArr}
             photoUrls={baseProperty?.photo_urls || []}
-            photoAltTexts={baseProperty?.photo_alt_texts || []}
+            photoAltTexts={resolvedPhotoAltTexts}
             propertyName={property.property_name || "Property"}
             supabasePropertyId={hasSbId ? sbId : supabaseProperty?.id}
             propertyId={baseProperty?.id || propertyId}

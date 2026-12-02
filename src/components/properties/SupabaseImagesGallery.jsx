@@ -21,22 +21,30 @@ import {
 import AiPhotoPullButton from "./AiPhotoPullButton";
 import PasteHtmlButton from "./PasteHtmlButton";
 import { syncPropertyGalleryImages } from "@/lib/syncPropertyGalleryImages";
-import { buildAltTextMap, getGalleryAlt } from "@/hooks/usePropertyAltTexts";
+import {
+  buildAltTextMap,
+  getGalleryAlt,
+  normalizeAltTexts,
+  resolveSavedAlt,
+} from "@/hooks/usePropertyAltTexts";
 
 function altsForGallery(images, photoUrls, photoAltTexts) {
+  const gallery = Array.isArray(images) ? images : [];
+  const alts = normalizeAltTexts(photoAltTexts);
   const map = buildAltTextMap(
-    Array.isArray(photoUrls) && photoUrls.length ? photoUrls : images,
-    photoAltTexts
+    Array.isArray(photoUrls) && photoUrls.length ? photoUrls : gallery,
+    alts
   );
-  return (Array.isArray(images) ? images : []).map((url, i) => {
-    if (!url) return "";
-    if (map.has(url)) return map.get(url) || "";
-    const normalized = normalizeStorageUrl(url) || url;
-    if (map.has(normalized)) return map.get(normalized) || "";
-    // Fall back to parallel index when photo_urls matches gallery order.
-    if (Array.isArray(photoAltTexts) && photoAltTexts[i]) return String(photoAltTexts[i]);
-    return "";
-  });
+  return gallery.map((url, i) =>
+    resolveSavedAlt({
+      url,
+      index: i,
+      galleryUrls: gallery,
+      photoUrls,
+      photoAltTexts: alts,
+      localAlts: [],
+    }) || (map.has(url) ? map.get(url) : "") || ""
+  );
 }
 
 /**
@@ -175,10 +183,20 @@ export default function SupabaseImagesGallery({
   const openAltEditor = (index) => {
     const url = localImages[index];
     if (!url) return;
+    // Prefer the saved alt for this image — never seed the editor with a
+    // generated "Property - Photo N" placeholder when real alt text exists.
+    const current = resolveSavedAlt({
+      url,
+      index,
+      galleryUrls: localImages,
+      photoUrls,
+      photoAltTexts,
+      localAlts,
+    });
     setAltEdit({
       index,
       url,
-      value: String(localAlts[index] || "").trim() || getGalleryAlt(altTextMap, url, index, propertyName),
+      value: current,
     });
   };
 
@@ -397,8 +415,9 @@ export default function SupabaseImagesGallery({
       ) : (
         <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">
           {localImages.map((url, index) => {
-            const alt = getGalleryAlt(altTextMap, url, index, propertyName);
-            const hasCustomAlt = Boolean(String(localAlts[index] || "").trim());
+            const savedAlt = String(localAlts[index] || "").trim();
+            const alt = savedAlt || getGalleryAlt(altTextMap, url, index, propertyName);
+            const hasCustomAlt = Boolean(savedAlt);
             return (
               <div
                 key={index}

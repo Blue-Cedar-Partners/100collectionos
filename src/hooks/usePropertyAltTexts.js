@@ -62,21 +62,81 @@ export function usePropertyAltTexts(propertyId, { autoEnsure = false, photoUrls,
   return { altTexts, generate, isGenerating };
 }
 
+/** Coerce photo_alt_texts from array / JSON string / null into a string[]. */
+export function normalizeAltTexts(photoAltTexts) {
+  if (Array.isArray(photoAltTexts)) {
+    return photoAltTexts.map((a) => String(a ?? ""));
+  }
+  if (typeof photoAltTexts === "string" && photoAltTexts.trim()) {
+    try {
+      const parsed = JSON.parse(photoAltTexts);
+      if (Array.isArray(parsed)) return parsed.map((a) => String(a ?? ""));
+    } catch {
+      /* not JSON */
+    }
+  }
+  return [];
+}
+
 /**
  * Builds a Map of URL -> alt text from parallel photo_urls and photo_alt_texts arrays.
  * Stores both the raw and normalized URL as keys for flexible lookup.
  */
 export function buildAltTextMap(photoUrls, photoAltTexts) {
   const map = new Map();
-  if (!Array.isArray(photoUrls) || !Array.isArray(photoAltTexts)) return map;
-  photoUrls.forEach((url, i) => {
-    if (photoAltTexts[i] && url) {
-      map.set(url, photoAltTexts[i]);
-      const normalized = normalizeStorageUrl(url) || url;
-      if (normalized && normalized !== url) map.set(normalized, photoAltTexts[i]);
-    }
+  const urls = Array.isArray(photoUrls) ? photoUrls : [];
+  const alts = normalizeAltTexts(photoAltTexts);
+  if (!urls.length || !alts.length) return map;
+  urls.forEach((url, i) => {
+    const alt = String(alts[i] || "").trim();
+    if (!alt || !url) return;
+    map.set(url, alt);
+    const normalized = normalizeStorageUrl(url) || url;
+    if (normalized && normalized !== url) map.set(normalized, alt);
   });
   return map;
+}
+
+/**
+ * Resolve the saved alt text for a gallery image (no generated fallback).
+ */
+export function resolveSavedAlt({
+  url,
+  index,
+  galleryUrls = [],
+  photoUrls = [],
+  photoAltTexts = [],
+  localAlts = [],
+} = {}) {
+  const alts = normalizeAltTexts(photoAltTexts);
+  const fromLocal = String(localAlts?.[index] || "").trim();
+  if (fromLocal) return fromLocal;
+
+  const map = buildAltTextMap(
+    Array.isArray(photoUrls) && photoUrls.length ? photoUrls : galleryUrls,
+    alts
+  );
+  if (url && map.has(url)) return String(map.get(url) || "").trim();
+  if (url) {
+    const normalized = normalizeStorageUrl(url) || url;
+    if (map.has(normalized)) return String(map.get(normalized) || "").trim();
+  }
+
+  const urls = Array.isArray(photoUrls) && photoUrls.length ? photoUrls : galleryUrls;
+  if (url && Array.isArray(urls) && urls.length) {
+    const normalized = normalizeStorageUrl(url) || url;
+    const urlIdx = urls.findIndex((u) => {
+      if (!u) return false;
+      if (u === url) return true;
+      return (normalizeStorageUrl(u) || u) === normalized;
+    });
+    if (urlIdx >= 0 && String(alts[urlIdx] || "").trim()) {
+      return String(alts[urlIdx]).trim();
+    }
+  }
+
+  if (String(alts[index] || "").trim()) return String(alts[index]).trim();
+  return "";
 }
 
 /**
