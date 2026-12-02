@@ -85,17 +85,24 @@ export default function PortalDashboard() {
     enabled: visiblePartnerNames.length > 0,
   });
 
-  // Fetch linked Properties (active portfolio properties) — these were submitted and approved
+  // Portfolio counts from Neon cms.properties (same SoT as My Properties).
   const { data: linkedProperties = [] } = useQuery({
-    queryKey: ["my-linked-properties-dashboard", visiblePartnerNames.join(",")],
+    queryKey: ["my-linked-properties-cms", visiblePartnerNames.join(",")],
     queryFn: async () => {
       if (visiblePartnerNames.length === 0) return [];
-      const all = await base44.entities.Property.filter({ partner_name: { $in: visiblePartnerNames } });
-      return all.filter(p => !p.archived_at);
+      const { listCmsProperties } = await import("@/lib/cmsProperty");
+      const results = await Promise.all(
+        visiblePartnerNames.map((name) =>
+          listCmsProperties({ partner_name: name }, null, 1000, { lite: true }).catch(() => [])
+        )
+      );
+      return results.flat().filter((p) => !p.archived_at);
     },
     enabled: visiblePartnerNames.length > 0,
   });
-  const activePropertyCount = linkedProperties.filter(p => p.status === "active").length;
+  const activePropertyCount = linkedProperties.filter(
+    (p) => String(p.status || "").toLowerCase() === "active" || p.active === true
+  ).length;
 
   const effectiveRole = getEffectiveRole(user);
   const showRecentActivity = effectiveRole === "owner" || effectiveRole === "operations";

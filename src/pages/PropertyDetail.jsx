@@ -280,37 +280,45 @@ export default function PropertyDetail() {
     retry: false,
   });
 
-  // propertiesbase44 record — source of truth for property info.
+  // Neon cms.properties — source of truth for property content (portal + public site).
   const sbId = baseProperty?.supabase_property_id;
   const hasSbId = !!sbId && sbId !== "null" && sbId !== "undefined";
   const lookupUrl = baseProperty?.listing_url || baseProperty?.vrm_url;
-  const sbQueryKey = hasSbId ? sbId : (lookupUrl ? `url:${lookupUrl}` : `direct:${propertyId}`);
-  const { data: supabaseProperty, isLoading: isLoadingSb } = useQuery({
-    queryKey: ["supabase-property", sbQueryKey],
+  const cmsQueryKey = propertyId
+    ? `cms:${propertyId}:${hasSbId ? sbId : lookupUrl || "none"}`
+    : null;
+  const { data: cmsPropertyRow, isLoading: isLoadingCms } = useQuery({
+    queryKey: ["cms-property", cmsQueryKey],
     queryFn: async () => {
-      if (hasSbId) {
-        const res = await base44.functions.invoke("supabaseProperties", { action: "get", id: sbId });
-        return res.data?.property || null;
-      }
-      if (lookupUrl) {
-        const res = await base44.functions.invoke("supabaseProperties", { action: "get_by_url", url: lookupUrl });
-        return res.data?.property || null;
-      }
-      // No Base44 entity — try the URL id directly as a Supabase property ID.
-      const res = await base44.functions.invoke("supabaseProperties", { action: "get", id: propertyId });
-      return res.data?.property || null;
+      const { getCmsProperty } = await import("@/lib/cmsProperty");
+      return getCmsProperty([
+        propertyId ? `base44:${propertyId}` : null,
+        propertyId || null,
+        hasSbId ? `supabase:${sbId}` : null,
+        hasSbId ? String(sbId) : null,
+        lookupUrl || null,
+      ]);
     },
     enabled: !!propertyId && !isLoadingBase,
   });
 
-  // Merge propertiesbase44 content onto the Base44 entity for display/edit.
+  // Keep a thin propertiesbase44 handle only for legacy gallery sync / ids.
+  const supabaseProperty = cmsPropertyRow
+    ? {
+        ...cmsPropertyRow,
+        id: cmsPropertyRow.supabase_property_id || cmsPropertyRow.id,
+      }
+    : null;
+  const isLoadingSb = isLoadingCms;
+  const sbQueryKey = cmsQueryKey;
+
+  // Merge cms.properties content onto the Base44 entity for display/edit.
   // Lifecycle fields (status / active / portal_visible / offboarding / archive)
-  // stay authoritative on the Base44 Property — a stale mirror status like
-  // "draft" must not override a live Base44 "active" listing.
+  // stay authoritative on the Base44 Property when present.
   const property = baseProperty
     ? (() => {
         const merged = { ...baseProperty };
-        if (supabaseProperty) {
+        if (cmsPropertyRow) {
           const lifecycleKeys = new Set([
             "status",
             "active",
@@ -327,48 +335,80 @@ export default function PropertyDetail() {
             "id",
             "supabase_property_id",
           ]);
-          for (const [k, v] of Object.entries(supabaseProperty)) {
+          for (const [k, v] of Object.entries(cmsPropertyRow)) {
             if (lifecycleKeys.has(k)) continue;
             if (v !== null && v !== undefined && v !== "") merged[k] = v;
           }
+          // SEO + copy always prefer CMS when present (including after bulk optimize).
+          if (cmsPropertyRow.seo_title) merged.seo_title = cmsPropertyRow.seo_title;
+          if (cmsPropertyRow.seo_description) merged.seo_description = cmsPropertyRow.seo_description;
+          if (cmsPropertyRow.text) merged.text = cmsPropertyRow.text;
+          if (cmsPropertyRow.excerpt) merged.excerpt = cmsPropertyRow.excerpt;
         }
-        merged.listing_url = baseProperty.listing_url;
-        merged.vrm_url = supabaseProperty?.vrm_url || baseProperty.vrm_url;
-        merged.status = baseProperty.status || supabaseProperty?.status || merged.status;
-        merged.active = baseProperty.active ?? supabaseProperty?.active ?? merged.active;
+        merged.listing_url = baseProperty.listing_url || cmsPropertyRow?.listing_url;
+        merged.vrm_url = cmsPropertyRow?.vrm_url || baseProperty.vrm_url;
+        merged.status = baseProperty.status || cmsPropertyRow?.status || merged.status;
+        merged.active = baseProperty.active ?? cmsPropertyRow?.active ?? merged.active;
         merged.portal_visible =
-          baseProperty.portal_visible ?? supabaseProperty?.portal_visible ?? merged.portal_visible;
-        merged.archived_at = baseProperty.archived_at;
-        merged.archived_by_user_id = baseProperty.archived_by_user_id;
+          baseProperty.portal_visible ?? cmsPropertyRow?.portal_visible ?? merged.portal_visible;
+        merged.archived_at = baseProperty.archived_at ?? cmsPropertyRow?.archived_at;
+        merged.archived_by_user_id = baseProperty.archived_by_user_id ?? cmsPropertyRow?.archived_by_user_id;
         merged.id = baseProperty.id;
-        merged.supabase_property_id = baseProperty.supabase_property_id;
+        merged.supabase_property_id =
+          baseProperty.supabase_property_id || cmsPropertyRow?.supabase_property_id;
+        merged.cms_id = cmsPropertyRow?.id || (propertyId ? `base44:${propertyId}` : null);
         return merged;
       })()
-    : supabaseProperty
-      ? { ...supabaseProperty, id: supabaseProperty.id || propertyId, archived_at: null, archived_by_user_id: null }
+    : cmsPropertyRow
+      ? {
+          ...cmsPropertyRow,
+          id: cmsPropertyRow.base44_property_id || cmsPropertyRow.id || propertyId,
+          cms_id: cmsPropertyRow.id,
+          archived_at: cmsPropertyRow.archived_at || null,
+          archived_by_user_id: cmsPropertyRow.archived_by_user_id || null,
+        }
       : null;
 
-  // Save an info field to propertiesbase44 (source of truth).
+  // Save an info field to cms.properties (source of truth).
   const save = useCallback((field) => async (value) => {
-    const targetId = hasSbId ? sbId : supabaseProperty?.id;
-    // No Supabase row exists (no id and no row resolved by url) — create one
-    // seeded from the Base44 property with this edit applied, then link the
-    // Base44 entity to the new row's id so subsequent saves update it directly.
-    // Previously this fell through to a URL update that 404'd (e.g. when
-    // supabase_property_id = "null" and the listing_url has no matching row).
-    if (!targetId && !supabaseProperty && !isLoadingSb) {
+    const { cms } = await import("@/lib/cms");
+    const cmsTarget =
+      cmsPropertyRow?.id ||
+      (propertyId ? `base44:${propertyId}` : null) ||
+      (hasSbId ? `supabase:${sbId}` : null);
+
+    const updateData =
+      field === "status"
+        ? { status: value, active: value === "active", ...(value === "active" ? { portal_visible: true } : {}) }
+        : { [field]: value };
+    // Keep common aliases in sync on CMS rows.
+    if (field === "property_name") updateData.name = value;
+    if (field === "market") updateData.destination = value;
+    if (field === "listing_url") updateData.url = value;
+    if (field === "sleeps") updateData.occupancy = value;
+    if (field === "property_type") updateData.house_type = value;
+
+    if (!cmsTarget && !cmsPropertyRow && !isLoadingCms) {
       const listingUrl = baseProperty?.listing_url || baseProperty?.vrm_url;
       const createData = {
+        id: propertyId ? `base44:${propertyId}` : undefined,
+        base44_property_id: propertyId || null,
         property_name: baseProperty?.property_name,
+        name: baseProperty?.property_name,
         market: baseProperty?.market,
+        destination: baseProperty?.market,
         listing_url: listingUrl,
+        url: listingUrl,
         address: baseProperty?.address,
         bedrooms: baseProperty?.bedrooms,
         bathrooms: baseProperty?.bathrooms,
         half_bathrooms: baseProperty?.half_bathrooms,
         sleeps: baseProperty?.sleeps,
+        occupancy: baseProperty?.sleeps,
         property_type: baseProperty?.property_type,
+        house_type: baseProperty?.property_type,
         status: baseProperty?.status || "draft",
+        active: (baseProperty?.status || "draft") === "active",
         partner_name: baseProperty?.partner_name,
         partner_id: baseProperty?.partner_id,
         portal_visible: true,
@@ -376,61 +416,47 @@ export default function PropertyDetail() {
         photography_status: baseProperty?.photography_status || "not_started",
         launch_date: baseProperty?.launch_date,
         excerpt: baseProperty?.excerpt,
-        internal_notes: baseProperty?.internal_notes,
         unique_feature: baseProperty?.unique_feature,
         [field]: value,
       };
-      const res = await base44.functions.invoke("supabaseProperties", {
-        action: "create",
-        data: createData,
-      });
-      const newRow = res.data?.property;
-      if (newRow?.id) {
+      const created = await cms.create("properties", createData);
+      const newRow = created?.item || created;
+      if (newRow?.id && propertyId) {
         await base44.entities.Property.update(propertyId, {
-          supabase_property_id: String(newRow.id),
+          ...(hasSbId ? {} : {}),
           ...(MIRROR_FIELDS.has(field) ? { [field]: value } : {}),
         });
-        queryClient.setQueryData(["supabase-property", sbQueryKey], newRow);
-        queryClient.invalidateQueries({ queryKey: ["property", propertyId] });
-        queryClient.invalidateQueries({ queryKey: ["partner-properties"] });
-        queryClient.invalidateQueries({ queryKey: ["propertiesbase44"] });
-      } else {
-        // Create failed — persist the edit to the Base44 entity so it isn't lost.
-        await base44.entities.Property.update(propertyId, { [field]: value });
-        queryClient.invalidateQueries({ queryKey: ["property", propertyId] });
-        queryClient.invalidateQueries({ queryKey: ["partner-properties"] });
       }
+      queryClient.invalidateQueries({ queryKey: ["cms-property"] });
+      queryClient.invalidateQueries({ queryKey: ["cms-properties"] });
+      queryClient.invalidateQueries({ queryKey: ["property", propertyId] });
+      queryClient.invalidateQueries({ queryKey: ["partner-properties"] });
       return;
     }
-    // Public destination pages key off `active`; keep it in sync when status changes.
-    // Active listings are always portal-visible — the old portal_visible toggle is unused.
-    const updateData =
-      field === "status"
-        ? { status: value, active: value === "active", ...(value === "active" ? { portal_visible: true } : {}) }
-        : { [field]: value };
-    const res = await base44.functions.invoke("supabaseProperties", {
-      action: "update",
-      id: targetId || undefined,
-      url: !targetId ? lookupUrl : undefined,
-      data: updateData,
-    });
-    if (res.data?.property) {
-      queryClient.setQueryData(["supabase-property", sbQueryKey], res.data.property);
-      queryClient.invalidateQueries({ queryKey: ["propertiesbase44"] });
+
+    if (cmsTarget) {
+      const updated = await cms.update("properties", cmsTarget, updateData);
+      const row = updated?.item || updated;
+      if (row) {
+        queryClient.setQueryData(["cms-property", cmsQueryKey], (prev) => ({
+          ...(prev || {}),
+          ...row,
+          property_name: row.property_name || row.name,
+          market: row.market || row.destination,
+        }));
+      }
       queryClient.invalidateQueries({ queryKey: ["cms-properties"] });
     }
-    // Mirror the edit to the Base44 Property entity so Base44-backed views
-    // (PartnerDetail Properties tab, partner property counts) reflect the
-    // change. neon-entities Property.update also syncs Neon cms.properties.
+
+    // Mirror to Base44 for partner-tab / archive joins.
     if (baseProperty && MIRROR_FIELDS.has(field)) {
       try {
         await base44.entities.Property.update(propertyId, { [field]: value });
         queryClient.invalidateQueries({ queryKey: ["property", propertyId] });
         queryClient.invalidateQueries({ queryKey: ["partner-properties"] });
-        queryClient.invalidateQueries({ queryKey: ["cms-properties"] });
       } catch {}
     }
-  }, [hasSbId, sbId, sbQueryKey, supabaseProperty, lookupUrl, propertyId, queryClient, baseProperty, isLoadingSb]);
+  }, [hasSbId, sbId, cmsQueryKey, cmsPropertyRow, propertyId, queryClient, baseProperty, isLoadingCms]);
 
   // Amenities editor: persist flat amenities[] and keep propdescription.generalAmenities
   // in sync so the public property page amenity panel updates too.
@@ -447,28 +473,19 @@ export default function PropertyDetail() {
       generalAmenities: list,
     };
 
-    const targetId = hasSbId ? sbId : supabaseProperty?.id;
+    const cmsTarget =
+      cmsPropertyRow?.id ||
+      property?.cms_id ||
+      (propertyId ? `base44:${propertyId}` : null);
     const updateData = {
       amenities: list,
-      internal_notes: nextNotes,
       propdescription: nextNotes,
     };
 
-    if (!targetId && !supabaseProperty && !isLoadingSb) {
-      await save("amenities")(list);
-      await save("internal_notes")(JSON.stringify(nextNotes));
-      return;
-    }
-
-    const res = await base44.functions.invoke("supabaseProperties", {
-      action: "update",
-      id: targetId || undefined,
-      url: !targetId ? lookupUrl : undefined,
-      data: updateData,
-    });
-    if (res.data?.property) {
-      queryClient.setQueryData(["supabase-property", sbQueryKey], res.data.property);
-      queryClient.invalidateQueries({ queryKey: ["propertiesbase44"] });
+    if (cmsTarget) {
+      const { cms } = await import("@/lib/cms");
+      await cms.update("properties", cmsTarget, updateData);
+      queryClient.invalidateQueries({ queryKey: ["cms-property", cmsQueryKey] });
       queryClient.invalidateQueries({ queryKey: ["cms-properties"] });
     }
     if (baseProperty) {
@@ -479,22 +496,17 @@ export default function PropertyDetail() {
         });
         queryClient.invalidateQueries({ queryKey: ["property", propertyId] });
         queryClient.invalidateQueries({ queryKey: ["partner-properties"] });
-        queryClient.invalidateQueries({ queryKey: ["cms-properties"] });
       } catch { /* non-fatal */ }
     }
   }, [
     property?.propdescription,
     property?.internal_notes,
-    hasSbId,
-    sbId,
-    supabaseProperty,
-    isLoadingSb,
-    lookupUrl,
-    sbQueryKey,
+    property?.cms_id,
+    cmsPropertyRow?.id,
+    cmsQueryKey,
     queryClient,
     baseProperty,
     propertyId,
-    save,
   ]);
 
   // Save address + geocode (Nominatim → Mapbox) onto Base44 Property and propertiesbase44.
@@ -672,15 +684,18 @@ export default function PropertyDetail() {
 
   const handleArchiveRestore = async (isRestore) => {
     const now = new Date().toISOString();
-    const targetId = hasSbId ? sbId : supabaseProperty?.id;
-    if (targetId) {
-      await base44.functions.invoke("supabaseProperties", {
-        action: "update",
-        id: targetId,
-        data: { status: isRestore ? "active" : "inactive" },
-      });
-      queryClient.invalidateQueries({ queryKey: ["supabase-property", sbQueryKey] });
-      queryClient.invalidateQueries({ queryKey: ["propertiesbase44"] });
+    const cmsTarget =
+      cmsPropertyRow?.id ||
+      property?.cms_id ||
+      (propertyId ? `base44:${propertyId}` : null);
+    if (cmsTarget) {
+      const { cms } = await import("@/lib/cms");
+      await cms.update("properties", cmsTarget, isRestore
+        ? { status: "active", active: true, portal_visible: true, archived_at: null, archived_by_user_id: null }
+        : { status: "inactive", active: false, archived_at: now, archived_by_user_id: currentUser?.id }
+      );
+      queryClient.invalidateQueries({ queryKey: ["cms-property", cmsQueryKey] });
+      queryClient.invalidateQueries({ queryKey: ["cms-properties"] });
     }
     if (baseProperty) {
       await base44.entities.Property.update(propertyId, isRestore
@@ -690,7 +705,7 @@ export default function PropertyDetail() {
       queryClient.invalidateQueries({ queryKey: ["property", propertyId] });
     }
     queryClient.invalidateQueries({ queryKey: ["properties"] });
-    queryClient.invalidateQueries({ queryKey: ["my-linked-properties"] });
+    queryClient.invalidateQueries({ queryKey: ["my-linked-properties-cms"] });
     toast({ title: `${isRestore ? "Restored" : "Archived"} "${property.property_name}"` });
     setArchiveModal(null);
   };
@@ -751,51 +766,91 @@ export default function PropertyDetail() {
   const { data: metadataImagesData } = usePropertyImages(property?.vrm_url || property?.listing_url);
   const metadataImages = Array.isArray(metadataImagesData) ? metadataImagesData : [];
 
-  // Sync image_metadata images into propertiesbase44.images so the detail page
-  // shows all available images, not just the ones previously stored. Merges
-  // metadata URLs into the existing images array, deduplicating by normalized URL.
-  // The ref guard ensures the sync runs at most once per property load.
+  const cmsImagesArr = useMemo(() => {
+    if (!cmsPropertyRow) return [];
+    if (Array.isArray(cmsPropertyRow.images) && cmsPropertyRow.images.length) return cmsPropertyRow.images;
+    if (Array.isArray(cmsPropertyRow.photo_urls) && cmsPropertyRow.photo_urls.length) {
+      return cmsPropertyRow.photo_urls;
+    }
+    return [];
+  }, [cmsPropertyRow]);
+
+  const seoTitleValue = useMemo(() => {
+    const v = typeof property?.seo_title === "string" ? property.seo_title.trim() : "";
+    return v || null;
+  }, [property?.seo_title]);
+
+  const seoDescriptionValue = useMemo(() => {
+    const v = typeof property?.seo_description === "string" ? property.seo_description.trim() : "";
+    return v || null;
+  }, [property?.seo_description]);
+
+  const basePhotoUrls = useMemo(
+    () => (Array.isArray(baseProperty?.photo_urls) ? baseProperty.photo_urls.filter(Boolean) : []),
+    [baseProperty?.photo_urls]
+  );
+  // cms.properties gallery is authoritative; Base44 photo_urls fill gaps only.
+  const propertyImagesArr = useMemo(() => {
+    if (cmsImagesArr.length) return cmsImagesArr;
+    return basePhotoUrls;
+  }, [cmsImagesArr, basePhotoUrls]);
+
+  // Hydrate empty CMS galleries from image_metadata when needed.
   const syncRef = useRef(null);
   useEffect(() => {
-    if (!property || !metadataImages || metadataImages.length === 0) return;
-    const targetId = hasSbId ? sbId : (supabaseProperty?.id || null);
-    if (!targetId) return;
-    if (syncRef.current === targetId) return;
+    const cmsTarget = cmsPropertyRow?.id || (propertyId ? `base44:${propertyId}` : null);
+    if (!property || !cmsTarget) return;
+    if (syncRef.current === cmsTarget) return;
+    if (cmsImagesArr.length > 0) return;
 
     const metadataUrls = metadataImages
-      .map(img => imageUrlFromMetadata(img))
+      .map((img) => imageUrlFromMetadata(img))
       .filter(Boolean);
     if (metadataUrls.length === 0) return;
 
-    const existingUrls = propertyImagesArr.filter(Boolean);
-    const norm = (u) => normalizeStorageUrl(u) || u;
-    const existingSet = new Set(existingUrls.map(norm));
-    const newUrls = metadataUrls.filter(u => !existingSet.has(norm(u)));
-    if (newUrls.length === 0) return;
-
-    syncRef.current = targetId;
-
+    syncRef.current = cmsTarget;
     const mergedSet = new Set();
     const merged = [];
-    for (const u of [...existingUrls, ...newUrls]) {
-      const n = norm(u);
-      if (!mergedSet.has(n)) { mergedSet.add(n); merged.push(u); }
+    for (const u of metadataUrls) {
+      const n = normalizeStorageUrl(u) || u;
+      if (!n || mergedSet.has(n)) continue;
+      mergedSet.add(n);
+      merged.push(u);
     }
+    if (!merged.length) return;
 
-    base44.functions.invoke("supabaseProperties", {
-      action: "update",
-      id: targetId,
-      data: { images: merged },
-    }).then(() => {
-      queryClient.invalidateQueries({ queryKey: ["supabase-property", sbQueryKey] });
-      queryClient.invalidateQueries({ queryKey: ["propertiesbase44"] });
-    }).catch(() => {});
-  }, [property?.id, metadataImages, hasSbId, sbId, supabaseProperty, sbQueryKey, queryClient]);
+    import("@/lib/cms")
+      .then(({ cms }) =>
+        cms.update("properties", cmsTarget, {
+          images: merged,
+          photo_urls: merged,
+          property_image: merged[0],
+          photo_count: String(merged.length),
+        })
+      )
+      .then(() => {
+        queryClient.invalidateQueries({ queryKey: ["cms-property", cmsQueryKey] });
+        queryClient.invalidateQueries({ queryKey: ["cms-properties"] });
+        if (propertyId) {
+          base44.entities.Property.update(propertyId, { photo_urls: merged }).catch(() => {});
+          queryClient.invalidateQueries({ queryKey: ["property", propertyId] });
+        }
+      })
+      .catch(() => {
+        syncRef.current = null;
+      });
+  }, [
+    property?.id,
+    metadataImages,
+    cmsImagesArr,
+    cmsPropertyRow?.id,
+    cmsQueryKey,
+    propertyId,
+    queryClient,
+  ]);
 
-
-
-  if (isLoadingBase || isLoadingSb || !property) {
-    if (!isLoadingBase && !isLoadingSb && !property) {
+  if (isLoadingBase || isLoadingCms || !property) {
+    if (!isLoadingBase && !isLoadingCms && !property) {
       return (
         <div className="text-center py-20">
           <p className="text-gray-400">Property not found.</p>
@@ -843,12 +898,9 @@ export default function PropertyDetail() {
 
 
 
-  // Match the first image shown in the Images tab: propertiesbase44 `images` array
-  // when present, otherwise the image_metadata gallery. property_image is a last
-  // resort — its Supabase storage hostname is normalized to the current project,
-  // since older records reference a stale project host that no longer serves.
+  // Match the first image shown in the Images tab: propertiesbase44 / CMS gallery,
+  // then image_metadata, then property_image.
   const firstMetadataImage = imageUrlFromMetadata(metadataImages[0]);
-  const propertyImagesArr = Array.isArray(property.images) ? property.images : [];
   const heroImage = normalizeStorageUrl(propertyImagesArr.length > 0 ? propertyImagesArr[0] : null)
     || firstMetadataImage
     || normalizeStorageUrl(property.property_image);
@@ -1162,7 +1214,7 @@ export default function PropertyDetail() {
             <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">SEO meta</p>
             <EditableField
               label="SEO title"
-              value={typeof property.seo_title === "string" ? property.seo_title : null}
+              value={seoTitleValue}
               onSave={save("seo_title")}
               charLimit={SEO_TITLE_LIMIT}
               placeholder={`${property.property_name || property.name || "Property"} | ${(property.market || property.destination || "Destination").toString()} Vacation Rental | The 100 Collection™`}
@@ -1172,7 +1224,7 @@ export default function PropertyDetail() {
             </p>
             <EditableField
               label="SEO description"
-              value={typeof property.seo_description === "string" ? property.seo_description : null}
+              value={seoDescriptionValue}
               onSave={save("seo_description")}
               charLimit={SEO_DESCRIPTION_LIMIT}
               multiline
@@ -1295,7 +1347,7 @@ export default function PropertyDetail() {
           <PropertyImagesTab
             listingUrl={property.vrm_url || property.listing_url}
             propertyImages={propertyImagesArr}
-            photoUrls={baseProperty?.photo_urls || []}
+            photoUrls={basePhotoUrls.length ? basePhotoUrls : cmsImagesArr}
             photoAltTexts={resolvedPhotoAltTexts}
             propertyName={property.property_name || "Property"}
             supabasePropertyId={hasSbId ? sbId : supabaseProperty?.id}

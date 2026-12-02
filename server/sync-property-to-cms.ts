@@ -213,9 +213,16 @@ export async function syncPropertyRecordToCms(
   setCoord("latitude", source.latitude);
   setCoord("longitude", source.longitude);
 
-  // SEO + copy
-  if (source.seo_title !== undefined) patch.seo_title = asString(source.seo_title);
-  if (source.seo_description !== undefined) patch.seo_description = asString(source.seo_description);
+  // SEO + copy — only write non-empty values. propertiesbase44 often has null SEO
+  // while cms.properties holds the optimized titles; never blank CMS on a partial sync.
+  if (source.seo_title !== undefined) {
+    const seoTitle = asString(source.seo_title);
+    if (seoTitle) patch.seo_title = seoTitle;
+  }
+  if (source.seo_description !== undefined) {
+    const seoDescription = asString(source.seo_description);
+    if (seoDescription) patch.seo_description = seoDescription;
+  }
   if (source.excerpt !== undefined || source.short_summary !== undefined) {
     const excerpt = asString(source.excerpt ?? source.short_summary);
     patch.excerpt = excerpt;

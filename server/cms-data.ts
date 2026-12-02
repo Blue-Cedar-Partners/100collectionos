@@ -53,6 +53,7 @@ const PROP_COLUMNS = new Set([
   "status", "active", "portal_visible", "onboarding_status", "photography_status",
   "launch_date", "removal_date", "termination_date", "last_scan",
   "headline", "excerpt", "short_summary", "text", "description",
+  "seo_title", "seo_description",
   "unique_feature", "unique_features", "why_onehundred", "why_100_collection", "best_fit_guest",
   "designed_by", "designer_name", "design_style_notes", "property_source", "property_html",
   "ai_search", "ai_fit_score", "photo_count", "property_image", "video_url", "internal_notes",
@@ -253,8 +254,21 @@ export async function handleCmsData(req: any, res: any, body: any = {}) {
     if (action === "list") {
       const lim = Math.min(Number(limit || 500), 5000);
       params.push(lim);
+      // `lite` omits heavy copy/gallery columns for All Properties / dashboard lists.
+      const lite =
+        body?.lite === true &&
+        table === "properties";
+      const selectSql = lite
+        ? `id, row_id, base44_property_id, supabase_property_id, name, property_name, slug,
+           url, listing_url, vrm_url, partner_id, partner_name, destination, market, address,
+           bedrooms, bathrooms, half_bathrooms, occupancy, sleeps, house_type, property_type,
+           status, active, portal_visible, onboarding_status, photography_status, launch_date,
+           seo_title, seo_description, property_image, partner_sort_order, archived_at,
+           last_page_check_status, last_page_check_ok, last_page_check_at, last_page_check_final_url,
+           created_at, updated_at`
+        : "*";
       const { rows } = await pool.query(
-        `SELECT * FROM ${tableSql} ${where} ORDER BY ${ORDER_BY[table] || "id ASC"} LIMIT $${i}`,
+        `SELECT ${selectSql} FROM ${tableSql} ${where} ORDER BY ${ORDER_BY[table] || "id ASC"} LIMIT $${i}`,
         params
       );
       return json(res, 200, { items: rows });

@@ -75,38 +75,17 @@ export default function MyProperties() {
     queryKey: ["my-linked-properties-cms", visiblePartnerNames.join(",")],
     queryFn: async () => {
       if (visiblePartnerNames.length === 0) return [];
-      const { cms } = await import("@/lib/cms");
+      const { listCmsProperties } = await import("@/lib/cmsProperty");
       const results = await Promise.all(
         visiblePartnerNames.map((name) =>
-          cms.list("properties", { partner_name: name }, null, 1000)
-            .then((res) => res?.items || [])
-            .catch(() => [])
+          listCmsProperties({ partner_name: name }, null, 1000, { lite: true }).catch(() => [])
         )
       );
-      const flattened = results.flat().filter((p) => !p.archived_at);
-      // Prefer canonical base44:* CMS rows if any twin leftovers remain.
-      const byKey = new Map();
-      for (const p of flattened) {
-        const key = [
-          String(p.supabase_property_id || "").trim(),
-          String(p.partner_name || "").toLowerCase().replace(/[^a-z0-9]+/g, ""),
-          String(p.name || p.property_name || "").toLowerCase().replace(/[^a-z0-9]+/g, ""),
-        ].join("::");
-        const prev = byKey.get(key);
-        const prefer =
-          !prev ||
-          (String(p.id || "").startsWith("base44:") && !String(prev.id || "").startsWith("base44:")) ||
-          (String(p.status || "").toLowerCase() === "active" &&
-            String(prev.status || "").toLowerCase() !== "active");
-        if (prefer) byKey.set(key, p);
-      }
-      return [...byKey.values()].map((p) => ({
+      return results
+        .flat()
+        .filter((p) => !p.archived_at)
+        .map((p) => ({
           ...p,
-          // Compat aliases used by existing portal UI
-          property_name: p.property_name || p.name,
-          market: p.market || p.destination,
-          listing_url: p.listing_url || p.url || p.vrm_url,
-          sleeps: p.sleeps || p.occupancy,
           brand_partner_id: partnerNameToId[p.partner_name] || null,
           brand_partner_name: p.partner_name || null,
           _isSubBrandProperty: partnerNameToId[p.partner_name] !== primaryPartnerId,

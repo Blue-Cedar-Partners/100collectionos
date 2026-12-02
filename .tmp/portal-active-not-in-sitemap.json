@@ -1,0 +1,382 @@
+{
+  "sitemap_property_pages": 755,
+  "portal_active_missing_from_sitemap": 47,
+  "missing": [
+    {
+      "name": "Abode at Aspen Hollow",
+      "partner": "Abode Luxury Rentals",
+      "destination": "park-city",
+      "url": "/destinations/park-city/abode-at-aspen-hollow",
+      "portal": "https://portal.the100collection.com/PropertyDetail?id=69d3dc2b22e1849ea8d918f7",
+      "reason": "has destinations path but not in sitemap (dest/slug/inventory filter)"
+    },
+    {
+      "name": "Abode at The Inn",
+      "partner": "Abode Luxury Rentals",
+      "destination": "park-city",
+      "url": "/destinations/park-city/abode-at-the-inn",
+      "portal": "https://portal.the100collection.com/PropertyDetail?id=69d3dc2a5291ffccd4e26147",
+      "reason": "has destinations path but not in sitemap (dest/slug/inventory filter)"
+    },
+    {
+      "name": "Early's Guest House",
+      "partner": "Andrew Woodard",
+      "destination": "Earlysville, Virginia, USA",
+      "url": "https://www.staycharlottesville.com/property/earlys-guest-house/?adults=2",
+      "portal": "https://portal.the100collection.com/PropertyDetail?id=6a5549d74af890fdd3263949",
+      "reason": "no /destinations/ URL on record"
+    },
+    {
+      "name": "Pryor-Haynes House",
+      "partner": "Andrew Woodard",
+      "destination": "Charlottesville, Virginia, USA",
+      "url": "https://www.staycharlottesville.com/property/pryor-haynes-house/?adults=2",
+      "portal": "https://portal.the100collection.com/PropertyDetail?id=6a5549d6432de53d578f43f7",
+      "reason": "no /destinations/ URL on record"
+    },
+    {
+      "name": "Raven's Roost",
+      "partner": "Arrived",
+      "destination": "bend",
+      "url": "/destinations/bend/raven's-roost",
+      "portal": "https://portal.the100collection.com/PropertyDetail?id=69d3dfd3a4c80e9546096d84",
+      "reason": "has destinations path but not in sitemap (dest/slug/inventory filter)"
+    },
+    {
+      "name": "Sea Gem",
+      "partner": "Beachcomber Vacation Homes",
+      "destination": "Cannon Beach & Arch Cape",
+      "url": "/destinations/cannon-beach-arch-cape/sea-gem-new-listing",
+      "portal": "https://portal.the100collection.com/PropertyDetail?id=1a232cd7976085c5125",
+      "reason": "has destinations path but not in sitemap (dest/slug/inventory filter)"
+    },
+    {
+      "name": "Neptune's Jewel",
+      "partner": "Bluewater Vacation Homes",
+      "destination": "san-diego",
+      "url": "/destinations/san-diego/neptune's-jewel",
+      "portal": "https://portal.the100collection.com/PropertyDetail?id=69d3e0395a4b3403f1c07809",
+      "reason": "has destinations path but not in sitemap (dest/slug/inventory filter)"
+    },
+    {
+      "name": "Porch & Paddle",
+      "partner": "Clemson Vacation Rentals",
+      "destination": "Clemson, Lake Keowee & Lake Hartwell",
+      "url": "https://clemsonvacationrentals.com/properties/porch-paddle-e07753",
+      "portal": "https://portal.the100collection.com/PropertyDetail?id=6aa1a7891138a921d748f561",
+      "reason": "no /destinations/ URL on record"
+    },
+    {
+      "name": "NH330 It's Beach Time",
+      "partner": "Coastal Carolina Vacations",
+      "destination": "Outer Banks",
+      "url": "/destinations/outer-banks/nh330-it-s-beach-time",
+      "portal": "https://portal.the100collection.com/PropertyDetail?id=1a117f2bd25ed52c9f3",
+      "reason": "has destinations path but not in sitemap (dest/slug/inventory filter)"
+    },
+    {
+      "name": "Queen Anne's Retreat",
+      "partner": "Coastal Carolina Vacations",
+      "destination": "Outer Banks",
+      "url": "/destinations/outer-banks/queen-anne-s-retreat",
+      "portal": "https://portal.the100collection.com/PropertyDetail?id=69d3de0e99053afc4a32e47f",
+      "reason": "has destinations path but not in sitemap (dest/slug/inventory filter)"
+    },
+    {
+      "name": "Eagle's View",
+      "partner": "Cody Lodging Company",
+      "destination": "Cody & East Yellowstone",
+      "url": "https://codylodgingcompany.com/vacation_rentals/eagles-view",
+      "portal": "https://portal.the100collection.com/PropertyDetail?id=69d3dfd7c59edcb6a148c059",
+      "reason": "no /destinations/ URL on record"
+    },
+    {
+      "name": "Wailea Ekahi Village 26D",
+      "partner": "CoralTree Residence Collection ",
+      "destination": "Southwest Michigan",
+      "url": "/destinations/southwest-michigan/wailea-ekahi-village-26d",
+      "portal": "https://portal.the100collection.com/PropertyDetail?id=6a90d8693187d8bbd07e68d9",
+      "reason": "has destinations path but not in sitemap (dest/slug/inventory filter)"
+    },
+    {
+      "name": "Captain's Quarters",
+      "partner": "Cottage Connection",
+      "destination": "boothbay-and-midcoast-maine",
+      "url": "/destinations/boothbay-and-midcoast-maine/captains-quarters",
+      "portal": "https://portal.the100collection.com/PropertyDetail?id=69d3dc22011fe9d550217880",
+      "reason": "has destinations path but not in sitemap (dest/slug/inventory filter)"
+    },
+    {
+      "name": "Humphrey's Hideaway",
+      "partner": "Dunes Properties",
+      "destination": "folly-beach",
+      "url": "/destinations/folly-beach/humphrey's-hideaway",
+      "portal": "https://portal.the100collection.com/PropertyDetail?id=69d3de7a70069b12de522897",
+      "reason": "has destinations path but not in sitemap (dest/slug/inventory filter)"
+    },
+    {
+      "name": "Seashell's Folly",
+      "partner": "Dunes Properties",
+      "destination": "folly-beach",
+      "url": "/destinations/folly-beach/seashell's-folly",
+      "portal": "https://portal.the100collection.com/PropertyDetail?id=69d3de7866e68d22e4919499",
+      "reason": "has destinations path but not in sitemap (dest/slug/inventory filter)"
+    },
+    {
+      "name": "Above & Beyond",
+      "partner": "ELP Luxury Vacations",
+      "destination": "30a",
+      "url": "/destinations/30a/above-and-beyond",
+      "portal": "https://portal.the100collection.com/PropertyDetail?id=69d3de1a1431e2d7df97428f",
+      "reason": "has destinations path but not in sitemap (dest/slug/inventory filter)"
+    },
+    {
+      "name": "Drift Away 30A",
+      "partner": "ELP Luxury Vacations",
+      "destination": "30a",
+      "url": "/destinations/30a/drift-away",
+      "portal": "https://portal.the100collection.com/PropertyDetail?id=69d3de1acfa80d65a5a676c7",
+      "reason": "has destinations path but not in sitemap (dest/slug/inventory filter)"
+    },
+    {
+      "name": "Palmilla Lux",
+      "partner": "Escape to Cabo",
+      "destination": "los-cabos",
+      "url": "/destinations/los-cabos/palmilla-lux",
+      "portal": "https://portal.the100collection.com/PropertyDetail?id=69d3de83de66d3a821a1464f",
+      "reason": "has destinations path but not in sitemap (dest/slug/inventory filter)"
+    },
+    {
+      "name": "Villa in Palmilla",
+      "partner": "Escape to Cabo",
+      "destination": "los-cabos",
+      "url": "/destinations/los-cabos/quivira-gold-villa",
+      "portal": "https://portal.the100collection.com/PropertyDetail?id=69d3de83f5868341791507b0",
+      "reason": "has destinations path but not in sitemap (dest/slug/inventory filter)"
+    },
+    {
+      "name": "Shalom Y'all",
+      "partner": "Hobbs Realty",
+      "destination": "holden-beach",
+      "url": "/destinations/holden-beach/shalom-y'all",
+      "portal": "https://portal.the100collection.com/PropertyDetail?id=69d3dee8071887ee7961f418",
+      "reason": "has destinations path but not in sitemap (dest/slug/inventory filter)"
+    },
+    {
+      "name": "Beach House 203d",
+      "partner": "Holiday Isle Properties",
+      "destination": "destin",
+      "url": "/destinations/destin/beach-house-203d",
+      "portal": "https://portal.the100collection.com/PropertyDetail?id=69d3dd95e1ed82719702579d",
+      "reason": "has destinations path but not in sitemap (dest/slug/inventory filter)"
+    },
+    {
+      "name": "Sandpiper Cove",
+      "partner": "Holiday Isle Properties",
+      "destination": "destin",
+      "url": "/destinations/destin/sandpiper-cove",
+      "portal": "https://portal.the100collection.com/PropertyDetail?id=6a985a48187c3aa706ce0c76",
+      "reason": "has destinations path but not in sitemap (dest/slug/inventory filter)"
+    },
+    {
+      "name": "La Mer West",
+      "partner": "Hummingbird Luxury",
+      "destination": "turks-and-caicos",
+      "url": "/destinations/turks-and-caicos/la-mer-west",
+      "portal": "https://portal.the100collection.com/PropertyDetail?id=1a1a224f146c9df78ac",
+      "reason": "has destinations path but not in sitemap (dest/slug/inventory filter)"
+    },
+    {
+      "name": "The Retreat",
+      "partner": "Hummingbird Luxury",
+      "destination": "Turks and Caicos",
+      "url": "/destinations/turks-and-caicos/the-retreat",
+      "portal": "https://portal.the100collection.com/PropertyDetail?id=1a1a225c9c1b5f83684",
+      "reason": "has destinations path but not in sitemap (dest/slug/inventory filter)"
+    },
+    {
+      "name": "Bermuda Sunset",
+      "partner": "Scenic Stays",
+      "destination": "South Walton",
+      "url": "https://myscenicstays.com/vacation-rentals/bermuda-sunset/",
+      "portal": "https://portal.the100collection.com/PropertyDetail?id=69d3e04e911417304d29bf10",
+      "reason": "no /destinations/ URL on record"
+    },
+    {
+      "name": "KeriHil South",
+      "partner": "Scenic Stays",
+      "destination": "South Walton",
+      "url": "https://myscenicstays.com/rentals/kerihil-south",
+      "portal": "https://portal.the100collection.com/PropertyDetail?id=6a42820a586873007005a1cc",
+      "reason": "no /destinations/ URL on record"
+    },
+    {
+      "name": "The Villas At Santa Rosa Beach C201",
+      "partner": "Scenic Stays",
+      "destination": "South Walton",
+      "url": "https://myscenicstays.com/vacation-rentals/villas-santa-rosa-beach-c201",
+      "portal": null,
+      "reason": "no /destinations/ URL on record"
+    },
+    {
+      "name": "Beach Days & Fairways",
+      "partner": "Sea Mountain Vacations",
+      "destination": "north-myrtle-beach",
+      "url": "/destinations/north-myrtle-beach/beach-days-and-fairways",
+      "portal": "https://portal.the100collection.com/PropertyDetail?id=69d3e05a8877c0df0815ed1c",
+      "reason": "has destinations path but not in sitemap (dest/slug/inventory filter)"
+    },
+    {
+      "name": "Callahan's Castle",
+      "partner": "Sea Mountain Vacations",
+      "destination": "north-myrtle-beach",
+      "url": "/destinations/north-myrtle-beach/callahans-castle",
+      "portal": "https://portal.the100collection.com/PropertyDetail?id=69d3e05505bad9a9e01ce874",
+      "reason": "has destinations path but not in sitemap (dest/slug/inventory filter)"
+    },
+    {
+      "name": "Camp Coquina",
+      "partner": "Sea Mountain Vacations",
+      "destination": "north-myrtle-beach",
+      "url": "/destinations/north-myrtle-beach/camp-coquina",
+      "portal": "https://portal.the100collection.com/PropertyDetail?id=69d3e05c424d0097719b9d87",
+      "reason": "has destinations path but not in sitemap (dest/slug/inventory filter)"
+    },
+    {
+      "name": "Hem’s Hideout",
+      "partner": "Sea Mountain Vacations",
+      "destination": "north-myrtle-beach",
+      "url": "/destinations/north-myrtle-beach/hems-hideout",
+      "portal": "https://portal.the100collection.com/PropertyDetail?id=69d3e056d885192025a8402a",
+      "reason": "has destinations path but not in sitemap (dest/slug/inventory filter)"
+    },
+    {
+      "name": "Belmont Towers 603",
+      "partner": "Seaside Vacations & Sales",
+      "destination": "Ocean City",
+      "url": "https://www.seasidevacations.rentals/rentals/belmont-towers-603",
+      "portal": "https://portal.the100collection.com/PropertyDetail?id=69d3def3083f21918d2ebcdd",
+      "reason": "no /destinations/ URL on record"
+    },
+    {
+      "name": "Sea Salt ",
+      "partner": "Seaside Vacations & Sales",
+      "destination": "Ocean City",
+      "url": "https://www.seasidevacations.rentals/rentals/sea-salt",
+      "portal": "https://portal.the100collection.com/PropertyDetail?id=69d3def31bc64341d297acc1",
+      "reason": "no /destinations/ URL on record"
+    },
+    {
+      "name": "All Ashore!",
+      "partner": "Sloane Realty Vacations",
+      "destination": "ocean-isle-beach-and-sunset-beach",
+      "url": "/destinations/ocean-isle-beach-and-sunset-beach/all-ashore",
+      "portal": "https://portal.the100collection.com/PropertyDetail?id=69d3dc272cfe6a1682c19936",
+      "reason": "has destinations path but not in sitemap (dest/slug/inventory filter)"
+    },
+    {
+      "name": "Duneside Rendezvous",
+      "partner": "Sloane Realty Vacations",
+      "destination": "ocean-isle-beach-and-sunset-beach",
+      "url": "/destinations/ocean-isle-beach-and-sunset-beach/duneside-rendezvous",
+      "portal": "https://portal.the100collection.com/PropertyDetail?id=69d3dc26ec789255404a5c38",
+      "reason": "has destinations path but not in sitemap (dest/slug/inventory filter)"
+    },
+    {
+      "name": "Endless Summer",
+      "partner": "Sloane Realty Vacations",
+      "destination": "ocean-isle-beach-and-sunset-beach",
+      "url": "/destinations/ocean-isle-beach-and-sunset-beach/endless-summer",
+      "portal": "https://portal.the100collection.com/PropertyDetail?id=69d3dc27911417304d29be0a",
+      "reason": "has destinations path but not in sitemap (dest/slug/inventory filter)"
+    },
+    {
+      "name": "Sea Stars at Sunset",
+      "partner": "Sloane Realty Vacations",
+      "destination": "ocean-isle-beach-and-sunset-beach",
+      "url": "/destinations/ocean-isle-beach-and-sunset-beach/sea-stars-at-sunset",
+      "portal": "https://portal.the100collection.com/PropertyDetail?id=69d3dc286db2b76aa77f84e6",
+      "reason": "has destinations path but not in sitemap (dest/slug/inventory filter)"
+    },
+    {
+      "name": "You, Me & the Sea",
+      "partner": "Sloane Realty Vacations",
+      "destination": "ocean-isle-beach-and-sunset-beach",
+      "url": "/destinations/ocean-isle-beach-and-sunset-beach/you-me-and-the-sea",
+      "portal": "https://portal.the100collection.com/PropertyDetail?id=69d3dc261ea49d48ce3ff522",
+      "reason": "has destinations path but not in sitemap (dest/slug/inventory filter)"
+    },
+    {
+      "name": "A Stoney River",
+      "partner": "Southern Comfort Cabin Rentals",
+      "destination": "blue-ridge",
+      "url": "/destinations/blue-ridge/a-stoney-river",
+      "portal": "https://portal.the100collection.com/PropertyDetail?id=69d3dc240d8caa8f1f049413",
+      "reason": "has destinations path but not in sitemap (dest/slug/inventory filter)"
+    },
+    {
+      "name": "All Decked Out",
+      "partner": "Southern Comfort Cabin Rentals",
+      "destination": "blue-ridge",
+      "url": "/destinations/blue-ridge/all-decked-out",
+      "portal": "https://portal.the100collection.com/PropertyDetail?id=69d3dc24182558ed0aa2f62a",
+      "reason": "has destinations path but not in sitemap (dest/slug/inventory filter)"
+    },
+    {
+      "name": "Copperline Lodge",
+      "partner": "Southern Comfort Cabin Rentals",
+      "destination": "blue-ridge",
+      "url": "/destinations/blue-ridge/copperline-lodge",
+      "portal": "https://portal.the100collection.com/PropertyDetail?id=69d3dc25d19f98213f0906a5",
+      "reason": "has destinations path but not in sitemap (dest/slug/inventory filter)"
+    },
+    {
+      "name": "Woodsong",
+      "partner": "Southern Comfort Cabin Rentals",
+      "destination": "blue-ridge",
+      "url": "/destinations/blue-ridge/woodsong",
+      "portal": "https://portal.the100collection.com/PropertyDetail?id=69d3dc26cf27e8dee2a7cd5d",
+      "reason": "has destinations path but not in sitemap (dest/slug/inventory filter)"
+    },
+    {
+      "name": "Bee & Blossom",
+      "partner": "Stay Duvet",
+      "destination": "charleston",
+      "url": "/destinations/charleston/bee-and-blossom",
+      "portal": "https://portal.the100collection.com/PropertyDetail?id=69d3dfde7faf6bc68f78f6a8",
+      "reason": "has destinations path but not in sitemap (dest/slug/inventory filter)"
+    },
+    {
+      "name": "Castle On Black Mountain",
+      "partner": "Stay With Style Scottsdale",
+      "destination": "scottsdale",
+      "url": "/destinations/scottsdale/castle-on-black-mountain",
+      "portal": "https://portal.the100collection.com/PropertyDetail?id=69d3dda69853296dea5a9b1d",
+      "reason": "has destinations path but not in sitemap (dest/slug/inventory filter)"
+    },
+    {
+      "name": "Sunrays Mountain Vista",
+      "partner": "SVR Properties",
+      "destination": "suches-and-blairsville",
+      "url": "/destinations/suches-blairsville/sunrays-mountain-vista",
+      "portal": "https://portal.the100collection.com/PropertyDetail?id=69d3dd3c4c7e6a6d19b17a04",
+      "reason": "has destinations path but not in sitemap (dest/slug/inventory filter)"
+    },
+    {
+      "name": "Trails End Lodge",
+      "partner": "SVR Properties",
+      "destination": "Suches & Blairsville",
+      "url": "/destinations/suches-blairsville/trails-end-lodge",
+      "portal": "https://portal.the100collection.com/PropertyDetail?id=69d3dd3dec789255404a5cd8",
+      "reason": "has destinations path but not in sitemap (dest/slug/inventory filter)"
+    },
+    {
+      "name": "Seabatical",
+      "partner": "The Good Life Bahamas",
+      "destination": "the-bahamas",
+      "url": "/destinations/the-bahamas/seabatical",
+      "portal": "https://portal.the100collection.com/PropertyDetail?id=69d3de72965bffe20fabe39e",
+      "reason": "has destinations path but not in sitemap (dest/slug/inventory filter)"
+    }
+  ]
+}

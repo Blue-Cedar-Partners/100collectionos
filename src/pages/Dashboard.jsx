@@ -21,10 +21,11 @@ export default function Dashboard() {
     queryFn: () => base44.entities.Partner.list('-created_date', 200),
   });
   const { data: activeProperties = 0 } = useQuery({
-    queryKey: ["propertiesbase44-active-count"],
+    queryKey: ["cms-properties-active-count"],
     queryFn: async () => {
-      const res = await base44.functions.invoke("supabaseProperties", { action: "list", limit: 1000, filters: { active: true } });
-      return (res.data?.properties || []).length;
+      const { listCmsProperties } = await import("@/lib/cmsProperty");
+      const rows = await listCmsProperties({ active: true }, null, 5000, { lite: true });
+      return rows.filter((p) => String(p.status || "").toLowerCase() === "active" || p.active === true).length;
     },
   });
   const { data: documents = [] } = useQuery({

@@ -175,12 +175,8 @@ export default function PartnerDetail() {
   const { data: properties = [] } = useQuery({
     queryKey: ["partner-properties", partnerId, partnerName, confirmedBase44Id],
     queryFn: async () => {
-      // Base44 Property records define which properties belong to this partner
-      // (authoritative partner_id link). The Supabase propertiesbase44 table is
-      // the source of truth for each property's display attributes (status,
-      // beds, baths, type, …), so we overlay those onto the Base44 rows. This
-      // keeps Base44 ObjectIds for license linking / portal updates while
-      // showing Supabase-accurate info in the Properties table.
+      // Neon cms.properties is the content SoT. Base44 Property ids remain for
+      // license linking / navigation; CMS overlays beds/market/copy/status.
       let b44Rows = [];
       if (confirmedBase44Id) {
         b44Rows = await base44.entities.Property.filter({ partner_id: confirmedBase44Id });
@@ -189,79 +185,93 @@ export default function PartnerDetail() {
       }
       const norm = (u) => (u ? String(u).replace(/\/+$/, "").split("?")[0].split("#")[0] : "");
       const b44Urls = new Set();
-      const urls = [];
       for (const p of b44Rows) {
-        if (p.listing_url) { b44Urls.add(norm(p.listing_url)); urls.push(p.listing_url); }
-        if (p.vrm_url && p.vrm_url !== p.listing_url) { b44Urls.add(norm(p.vrm_url)); urls.push(p.vrm_url); }
+        if (p.listing_url) b44Urls.add(norm(p.listing_url));
+        if (p.vrm_url && p.vrm_url !== p.listing_url) b44Urls.add(norm(p.vrm_url));
       }
-      const supaByUrl = new Map();
-      if (urls.length > 0) {
-        try {
-          const res = await base44.functions.invoke("supabaseProperties", { action: "list_by_urls", urls });
-          for (const r of (res?.data?.properties || [])) {
-            if (r.vrm_url) supaByUrl.set(norm(r.vrm_url), r);
-            if (r.listing_url) supaByUrl.set(norm(r.listing_url), r);
-          }
-        } catch (e) {
-          // Supabase lookup is non-fatal — fall back to Base44 attributes.
+
+      const { listCmsProperties } = await import("@/lib/cmsProperty");
+      const cmsRows = partnerName
+        ? await listCmsProperties({ partner_name: partnerName }, null, 1000, { lite: true })
+        : [];
+      const cmsByUrl = new Map();
+      const cmsByB44 = new Map();
+      for (const r of cmsRows) {
+        if (r.vrm_url) cmsByUrl.set(norm(r.vrm_url), r);
+        if (r.listing_url) cmsByUrl.set(norm(r.listing_url), r);
+        if (r.url) cmsByUrl.set(norm(r.url), r);
+        if (r.base44_property_id) cmsByB44.set(String(r.base44_property_id), r);
+        if (String(r.id || "").startsWith("base44:")) {
+          cmsByB44.set(String(r.id).replace(/^base44:/, ""), r);
         }
       }
 
-      // Display attributes sourced from Supabase for beds/market/etc. Status stays
-      // on the Base44 Property record (admin-managed) so partner-tab changes are
-      // not overwritten by a stale propertiesbase44 overlay.
-      const OVERLAY = ["market", "property_type", "bedrooms", "bathrooms", "sleeps", "address", "onboarding_status", "photography_status", "launch_date"];
-      const mergedRows = b44Rows.map(p => {
-        const supa = (p.listing_url && supaByUrl.get(norm(p.listing_url))) || (p.vrm_url && supaByUrl.get(norm(p.vrm_url))) || null;
-        if (!supa) return p;
+      const OVERLAY = [
+        "market", "destination", "property_type", "house_type", "bedrooms", "bathrooms",
+        "sleeps", "occupancy", "address", "onboarding_status", "photography_status",
+        "launch_date", "seo_title", "seo_description", "status",
+      ];
+      const mergedRows = b44Rows.map((p) => {
+        const cms =
+          cmsByB44.get(String(p.id)) ||
+          (p.listing_url && cmsByUrl.get(norm(p.listing_url))) ||
+          (p.vrm_url && cmsByUrl.get(norm(p.vrm_url))) ||
+          null;
+        if (!cms) return p;
         const merged = { ...p };
         for (const k of OVERLAY) {
-          if (supa[k] !== undefined && supa[k] !== null) merged[k] = supa[k];
+          if (cms[k] !== undefined && cms[k] !== null && cms[k] !== "") merged[k] = cms[k];
         }
-        merged._supabaseRowId = supa.id;
-        if (!merged.supabase_property_id && supa.id) merged.supabase_property_id = String(supa.id);
+        merged.cms_id = cms.id;
+        merged._supabaseRowId = cms.supabase_property_id || null;
+        if (!merged.supabase_property_id && cms.supabase_property_id) {
+          merged.supabase_property_id = String(cms.supabase_property_id);
+        }
         return merged;
       });
 
-      // Backfill: active Supabase properties for this partner that have no Base44
-      // Property record yet. Create one so the property shows up immediately in
-      // the partner's list (and becomes license-able / portal-visible). Idempotent
-      // — once created, the url match short-circuits on subsequent loads.
+      // Backfill: active CMS properties for this partner with no Base44 Property yet.
       const createdRows = [];
       if (partnerName && confirmedBase44Id) {
-        try {
-          const res = await base44.functions.invoke("supabaseProperties", { action: "list", filters: { partner_name: partnerName }, lite: true });
-          const supaRows = res?.data?.properties || [];
-          for (const s of supaRows) {
-            if (s.status !== "active") continue;
-            const sUrls = [s.listing_url, s.vrm_url].filter(Boolean).map(norm);
-            if (sUrls.some(u => b44Urls.has(u))) continue;
-            try {
-              const created = await base44.entities.Property.create({
-                property_name: s.property_name,
-                partner_id: confirmedBase44Id,
-                partner_name: partnerName,
-                market: s.market || partner?.market || undefined,
-                listing_url: s.listing_url || undefined,
-                vrm_url: s.vrm_url || s.listing_url || undefined,
-                address: s.address || undefined,
-                bedrooms: s.bedrooms ?? undefined,
-                bathrooms: s.bathrooms ?? undefined,
-                sleeps: s.sleeps ?? undefined,
-                property_type: s.property_type || undefined,
-                status: "active",
-                portal_visible: true,
-                onboarding_status: "not_started",
-                photography_status: "not_started",
-                supabase_property_id: s.id != null ? String(s.id) : undefined,
-              });
-              if (created?.id) createdRows.push(created);
-            } catch (e) {
-              // Non-fatal: a single failed create shouldn't hide the rest.
-            }
+        for (const s of cmsRows) {
+          if (String(s.status || "").toLowerCase() !== "active" && s.active !== true) continue;
+          const sUrls = [s.listing_url, s.vrm_url, s.url].filter(Boolean).map(norm);
+          if (sUrls.some((u) => b44Urls.has(u))) continue;
+          if (s.base44_property_id && b44Rows.some((p) => String(p.id) === String(s.base44_property_id))) {
+            continue;
           }
-        } catch (e) {
-          // Non-fatal: Supabase list unavailable.
+          try {
+            const created = await base44.entities.Property.create({
+              property_name: s.property_name || s.name,
+              partner_id: confirmedBase44Id,
+              partner_name: partnerName,
+              market: s.market || s.destination || partner?.market || undefined,
+              listing_url: s.listing_url || s.url || undefined,
+              vrm_url: s.vrm_url || s.listing_url || undefined,
+              address: s.address || undefined,
+              bedrooms: s.bedrooms ?? undefined,
+              bathrooms: s.bathrooms ?? undefined,
+              sleeps: s.sleeps || s.occupancy || undefined,
+              property_type: s.property_type || s.house_type || undefined,
+              status: "active",
+              portal_visible: true,
+              onboarding_status: "not_started",
+              photography_status: "not_started",
+              supabase_property_id: s.supabase_property_id != null ? String(s.supabase_property_id) : undefined,
+            });
+            if (created?.id) {
+              createdRows.push({ ...created, cms_id: s.id });
+              // Link CMS row back to the new Base44 id when possible.
+              try {
+                const { cms } = await import("@/lib/cms");
+                await cms.update("properties", s.id, {
+                  base44_property_id: created.id,
+                });
+              } catch {}
+            }
+          } catch (e) {
+            // Non-fatal: a single failed create shouldn't hide the rest.
+          }
         }
       }
 

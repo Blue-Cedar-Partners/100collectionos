@@ -34,13 +34,12 @@ export default function Properties() {
   const navigate = useNavigate();
   const { toast } = useToast();
 
-  // propertiesbase44 (Supabase) is the single source of truth for property info.
-  // It is the backbone of the list — properties only in Supabase are visible here.
-  const { data: sbProperties = [], isLoading } = useQuery({
-    queryKey: ["propertiesbase44"],
+  // Neon cms.properties is the source of truth for property info (portal + public site).
+  const { data: cmsProperties = [], isLoading } = useQuery({
+    queryKey: ["cms-properties"],
     queryFn: async () => {
-      const res = await base44.functions.invoke("supabaseProperties", { action: "list", limit: 10000, lite: true });
-      return res.data?.properties || [];
+      const { listCmsProperties } = await import("@/lib/cmsProperty");
+      return listCmsProperties(null, null, 5000, { lite: true });
     },
   });
   // Base44 Property entities — fetched only for the entity ID (navigation to
@@ -54,44 +53,54 @@ export default function Properties() {
     for (const p of baseProperties) {
       const sbId = p.supabase_property_id;
       if (sbId && sbId !== "null" && sbId !== "undefined") m.set(`id:${sbId}`, p);
+      m.set(`b44:${p.id}`, p);
       const url = p.vrm_url || p.listing_url;
       if (url) m.set(`url:${url}`, p);
     }
     return m;
   }, [baseProperties]);
-  const properties = React.useMemo(() => sbProperties.map(sb => {
-    const match = (sb.id && b44ByMatchKey.get(`id:${sb.id}`)) ||
-      (sb.vrm_url && b44ByMatchKey.get(`url:${sb.vrm_url}`)) ||
-      (sb.listing_url && b44ByMatchKey.get(`url:${sb.listing_url}`)) ||
+  const properties = React.useMemo(() => cmsProperties.map((cms) => {
+    const b44Id = cms.base44_property_id;
+    const sbId = cms.supabase_property_id;
+    const match =
+      (b44Id && b44ByMatchKey.get(`b44:${b44Id}`)) ||
+      (String(cms.id || "").startsWith("base44:") &&
+        b44ByMatchKey.get(`b44:${String(cms.id).replace(/^base44:/, "")}`)) ||
+      (sbId && b44ByMatchKey.get(`id:${sbId}`)) ||
+      (cms.vrm_url && b44ByMatchKey.get(`url:${cms.vrm_url}`)) ||
+      (cms.listing_url && b44ByMatchKey.get(`url:${cms.listing_url}`)) ||
       null;
     const displayName =
       match?.property_name ||
-      sb.property_name ||
-      sb.name ||
+      cms.property_name ||
+      cms.name ||
       match?.name ||
       "";
     return {
-      ...sb,
-      // Keep a stable unique list key from propertiesbase44; navigate with Base44 id when linked.
-      list_key: String(sb.id ?? sb.row_id ?? displayName),
-      id: match?.id || sb.id,
-      b44_id: match?.id || null,
+      ...cms,
+      list_key: String(cms.id ?? cms.row_id ?? displayName),
+      id: match?.id || cms.base44_property_id || cms.id,
+      cms_id: cms.id,
+      b44_id: match?.id || cms.base44_property_id || null,
       b44_created_date: match?.created_date || null,
-      created_date: sb.created_at || sb.created_date || null,
+      created_date: cms.created_at || cms.created_date || null,
       name: displayName,
       property_name: displayName,
-      market: sb.market || sb.destination || match?.market || match?.destination || null,
-      destination: sb.destination || sb.market || match?.destination || match?.market || null,
-      sleeps: sb.sleeps || sb.occupancy || match?.sleeps || null,
-      property_type: sb.property_type || sb.house_type || match?.property_type || null,
-      // Base44 Property status is authoritative (admin-managed in PropertyDetail);
-      // fall back to the Supabase-derived status only when no Base44 entity is linked.
-      status: match?.status || sb.status,
-      archived_at: match?.archived_at || (match?.status === 'inactive' ? 'inactive' : null) || (sb.status === 'inactive' ? 'inactive' : null),
-      archived_by_user_id: match?.archived_by_user_id || null,
-      supabase_property_id: sb.id,
+      market: cms.market || cms.destination || match?.market || match?.destination || null,
+      destination: cms.destination || cms.market || match?.destination || match?.market || null,
+      sleeps: cms.sleeps || cms.occupancy || match?.sleeps || null,
+      property_type: cms.property_type || cms.house_type || match?.property_type || null,
+      // Prefer CMS status; fall back to Base44 archive/lifecycle when linked.
+      status: cms.status || match?.status,
+      archived_at:
+        cms.archived_at ||
+        match?.archived_at ||
+        (match?.status === "inactive" ? "inactive" : null) ||
+        (cms.status === "inactive" ? "inactive" : null),
+      archived_by_user_id: cms.archived_by_user_id || match?.archived_by_user_id || null,
+      supabase_property_id: sbId || null,
     };
-  }), [sbProperties, b44ByMatchKey]);
+  }), [cmsProperties, b44ByMatchKey]);
   propertiesRef.current = properties;
 
   const { data: partners = [] } = useQuery({
@@ -157,23 +166,40 @@ export default function Properties() {
   );
 
   const createMutation = useMutation({
-    mutationFn: (data) => base44.functions.invoke("supabaseProperties", { action: "create", data }),
+    mutationFn: async (data) => {
+      const { cms } = await import("@/lib/cms");
+      return cms.create("properties", {
+        ...data,
+        name: data.property_name || data.name,
+        property_name: data.property_name || data.name,
+        destination: data.market || data.destination,
+        market: data.market || data.destination,
+        status: data.status || "draft",
+        active: data.status === "active",
+      });
+    },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["properties"] });
-      queryClient.invalidateQueries({ queryKey: ["propertiesbase44"] });
+      queryClient.invalidateQueries({ queryKey: ["cms-properties"] });
     },
   });
   const updateMutation = useMutation({
-    mutationFn: ({ id, data }) => base44.functions.invoke("supabaseProperties", { action: "update", id, data }),
+    mutationFn: async ({ id, data }) => {
+      const { cms } = await import("@/lib/cms");
+      return cms.update("properties", id, data);
+    },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["properties"] });
-      queryClient.invalidateQueries({ queryKey: ["propertiesbase44"] });
+      queryClient.invalidateQueries({ queryKey: ["cms-properties"] });
     },
   });
 
   const handleSave = async (formData) => {
     if (editingProperty) {
-      await updateMutation.mutateAsync({ id: editingProperty.supabase_property_id || editingProperty.id, data: formData });
+      await updateMutation.mutateAsync({
+        id: editingProperty.cms_id || editingProperty.id,
+        data: formData,
+      });
     } else {
       await createMutation.mutateAsync(formData);
     }
@@ -213,11 +239,14 @@ export default function Properties() {
           });
         }
         if (results.length) {
-          queryClient.setQueryData(["propertiesbase44"], (prev) => {
+          queryClient.setQueryData(["cms-properties"], (prev) => {
             if (!Array.isArray(prev)) return prev;
             const byId = new Map(results.map((row) => [String(row.id), row]));
             return prev.map((property) => {
-              const hit = byId.get(String(property.id));
+              const hit =
+                byId.get(String(property.supabase_property_id)) ||
+                byId.get(String(property.id)) ||
+                byId.get(String(property.cms_id));
               if (!hit) return property;
               return {
                 ...property,
@@ -350,14 +379,14 @@ export default function Properties() {
   const handleArchiveRestore = async (props, isRestore) => {
     const now = new Date().toISOString();
     const user = await base44.auth.me();
+    const { cms } = await import("@/lib/cms");
     await Promise.all(props.map(async (p) => {
-      const sbTarget = p.supabase_property_id;
-      if (sbTarget && sbTarget !== "null" && sbTarget !== "undefined") {
-        await base44.functions.invoke("supabaseProperties", {
-          action: "update",
-          id: sbTarget,
-          data: { status: isRestore ? "active" : "inactive" },
-        }).catch(() => {});
+      const cmsTarget = p.cms_id || (p.b44_id ? `base44:${p.b44_id}` : null) || p.id;
+      if (cmsTarget) {
+        await cms.update("properties", cmsTarget, isRestore
+          ? { status: "active", active: true, portal_visible: true, archived_at: null, archived_by_user_id: null }
+          : { status: "inactive", active: false, archived_at: now, archived_by_user_id: user.id }
+        ).catch(() => {});
       }
       if (p.b44_id) {
         await base44.entities.Property.update(p.b44_id, isRestore
@@ -367,9 +396,9 @@ export default function Properties() {
       }
     }));
     queryClient.invalidateQueries({ queryKey: ["properties"] });
-    queryClient.invalidateQueries({ queryKey: ["propertiesbase44"] });
+    queryClient.invalidateQueries({ queryKey: ["cms-properties"] });
     queryClient.invalidateQueries({ queryKey: ["property"] });
-    queryClient.invalidateQueries({ queryKey: ["my-linked-properties"] });
+    queryClient.invalidateQueries({ queryKey: ["my-linked-properties-cms"] });
     const label = props.length === 1 ? `"${props[0].property_name}"` : `${props.length} properties`;
     toast({ title: `${isRestore ? "Restored" : "Archived"} ${label}` });
     clearSelection();
