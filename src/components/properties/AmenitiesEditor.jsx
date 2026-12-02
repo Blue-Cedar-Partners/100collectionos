@@ -18,6 +18,7 @@ export default function AmenitiesEditor({ value = [], onChange }) {
   const selectedSet = new Set(amenities.map(norm));
   const standardSet = new Set(AMENITY_OPTIONS.map(norm));
   const customAmenities = amenities.filter((a) => !standardSet.has(norm(a)));
+  const selectedCount = amenities.length;
 
   const toggleAmenity = (a) => {
     if (selectedSet.has(norm(a))) {
@@ -41,17 +42,48 @@ export default function AmenitiesEditor({ value = [], onChange }) {
       setError("That amenity is already in your list");
       return;
     }
-    onChange([...amenities, trimmed]);
+    // Prefer canonical chip label when the typed name matches a standard option.
+    const standardMatch = AMENITY_OPTIONS.find((a) => norm(a) === norm(trimmed));
+    onChange([...amenities, standardMatch || trimmed]);
     setInput("");
     setError("");
   };
 
-  const removeCustom = (a) => {
-    onChange(amenities.filter((x) => x !== a));
+  const removeAmenity = (a) => {
+    onChange(amenities.filter((x) => norm(x) !== norm(a)));
   };
 
   return (
     <div>
+      {selectedCount > 0 && (
+        <div className="mb-3">
+          <p className="text-[11px] font-medium text-slate-500 uppercase tracking-wide mb-1.5">
+            Selected ({selectedCount})
+          </p>
+          <div className="flex flex-wrap gap-2">
+            {amenities.map((a) => (
+              <span
+                key={`selected-${a}`}
+                className="inline-flex items-center gap-1 text-xs px-3 py-1.5 rounded-full bg-[#0D1B2A] text-white border border-[#0D1B2A]"
+              >
+                {a}
+                <button
+                  type="button"
+                  onClick={() => removeAmenity(a)}
+                  className="ml-0.5 w-3.5 h-3.5 flex items-center justify-center rounded-full hover:bg-white/15"
+                  aria-label={`Remove ${a}`}
+                >
+                  <X className="w-2.5 h-2.5" />
+                </button>
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
+
+      <p className="text-[11px] font-medium text-slate-500 uppercase tracking-wide mb-1.5">
+        {selectedCount ? "Add or remove" : "Choose amenities"}
+      </p>
       <div className="flex flex-wrap gap-2">
         {AMENITY_OPTIONS.map((a) => {
           const selected = selectedSet.has(norm(a));
@@ -81,8 +113,9 @@ export default function AmenitiesEditor({ value = [], onChange }) {
             </span>
             <button
               type="button"
-              onClick={() => removeCustom(a)}
-              className="ml-0.5 w-3.5 h-3.5 flex items-center justify-center rounded-full hover:bg-[#C9A96E]/20 text-[#C9A96E] transition-all opacity-0 group-hover:opacity-100"
+              onClick={() => removeAmenity(a)}
+              className="ml-0.5 w-3.5 h-3.5 flex items-center justify-center rounded-full hover:bg-[#C9A96E]/20 text-[#C9A96E] transition-all"
+              aria-label={`Remove ${a}`}
             >
               <X className="w-2.5 h-2.5" />
             </button>

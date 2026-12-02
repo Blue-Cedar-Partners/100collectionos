@@ -24,6 +24,7 @@ import ArchiveConfirmModal from "../components/properties/ArchiveConfirmModal";
 import AmenitiesEditor from "../components/properties/AmenitiesEditor";
 import EditableSleepingArrangements from "../components/properties/EditableSleepingArrangements";
 import RewritePropertyTextDialog from "../components/properties/RewritePropertyTextDialog";
+import { parsePropDescription, resolvePropertyAmenities } from "@/lib/parsePropDescription";
 import { format } from "date-fns";
 import { useMemo } from "react";
 
@@ -416,6 +417,71 @@ export default function PropertyDetail() {
     }
   }, [hasSbId, sbId, sbQueryKey, supabaseProperty, lookupUrl, propertyId, queryClient, baseProperty, isLoadingSb]);
 
+  // Amenities editor: persist flat amenities[] and keep propdescription.generalAmenities
+  // in sync so the public property page amenity panel updates too.
+  const saveAmenities = useCallback(async (nextAmenities) => {
+    const list = Array.isArray(nextAmenities)
+      ? nextAmenities.map((a) => String(a || "").trim()).filter(Boolean)
+      : [];
+    setAmenitiesDraft(list);
+
+    const existingNotes =
+      parsePropDescription(property?.propdescription ?? property?.internal_notes) || {};
+    const nextNotes = {
+      ...existingNotes,
+      generalAmenities: list,
+    };
+
+    const targetId = hasSbId ? sbId : supabaseProperty?.id;
+    const updateData = {
+      amenities: list,
+      internal_notes: nextNotes,
+      propdescription: nextNotes,
+    };
+
+    if (!targetId && !supabaseProperty && !isLoadingSb) {
+      await save("amenities")(list);
+      await save("internal_notes")(JSON.stringify(nextNotes));
+      return;
+    }
+
+    const res = await base44.functions.invoke("supabaseProperties", {
+      action: "update",
+      id: targetId || undefined,
+      url: !targetId ? lookupUrl : undefined,
+      data: updateData,
+    });
+    if (res.data?.property) {
+      queryClient.setQueryData(["supabase-property", sbQueryKey], res.data.property);
+      queryClient.invalidateQueries({ queryKey: ["propertiesbase44"] });
+      queryClient.invalidateQueries({ queryKey: ["cms-properties"] });
+    }
+    if (baseProperty) {
+      try {
+        await base44.entities.Property.update(propertyId, {
+          amenities: list,
+          internal_notes: JSON.stringify(nextNotes),
+        });
+        queryClient.invalidateQueries({ queryKey: ["property", propertyId] });
+        queryClient.invalidateQueries({ queryKey: ["partner-properties"] });
+        queryClient.invalidateQueries({ queryKey: ["cms-properties"] });
+      } catch { /* non-fatal */ }
+    }
+  }, [
+    property?.propdescription,
+    property?.internal_notes,
+    hasSbId,
+    sbId,
+    supabaseProperty,
+    isLoadingSb,
+    lookupUrl,
+    sbQueryKey,
+    queryClient,
+    baseProperty,
+    propertyId,
+    save,
+  ]);
+
   // Save address + geocode (Nominatim → Mapbox) onto Base44 Property and propertiesbase44.
   const [isGeocoding, setIsGeocoding] = useState(false);
   const saveAddress = useCallback(async (value) => {
@@ -482,7 +548,14 @@ export default function PropertyDetail() {
   }, [baseProperty?.id, propertyId, hasSbId, sbId, supabaseProperty?.id, lookupUrl, sbQueryKey, queryClient, toast]);
 
   useEffect(() => { base44.auth.me().then(setCurrentUser).catch(() => {}); }, []);
-  useEffect(() => { setAmenitiesDraft(property?.amenities || []); }, [property?.amenities]);
+  useEffect(() => {
+    setAmenitiesDraft(resolvePropertyAmenities(property));
+  }, [
+    property?.id,
+    property?.amenities,
+    property?.propdescription,
+    property?.internal_notes,
+  ]);
 
   const { generate: generateAltText, isGenerating: isGeneratingAltText } = usePropertyAltTexts(
     baseProperty?.id,
@@ -784,12 +857,6 @@ export default function PropertyDetail() {
   const scrapedStyle = parsedNotes?.overview?.style;
   const scrapedBestFor = Array.isArray(parsedNotes?.overview?.bestFor) ? parsedNotes.overview.bestFor : [];
   const scrapedBedrooms2 = Array.isArray(parsedNotes?.sleepingArrangements?.bedrooms) ? parsedNotes.sleepingArrangements.bedrooms : [];
-  const scrapedAmenities = [
-    ...(Array.isArray(parsedNotes?.generalAmenities) ? parsedNotes.generalAmenities : []),
-    ...(Array.isArray(parsedNotes?.indoorLiving) ? parsedNotes.indoorLiving : []),
-    ...(Array.isArray(parsedNotes?.outdoorLiving) ? parsedNotes.outdoorLiving : []),
-    ...(Array.isArray(parsedNotes?.kitchenDining) ? parsedNotes.kitchenDining : []),
-  ];
   const scrapedLocation = Array.isArray(parsedNotes?.locationHighlights) ? parsedNotes.locationHighlights : [];
   const collectionDesignation = parsedNotes?.collection?.selectedFor;
 
@@ -1127,10 +1194,10 @@ export default function PropertyDetail() {
               <EditableField label="Internal Notes" value={typeof plainNotes === "string" ? plainNotes : null} onSave={save("internal_notes")} />
             </div>
           )}
-          {/* Amenities */}
+          {/* Amenities — seeded from amenities[] or propdescription guest lists */}
           <div className="col-span-3 mt-2 pt-4 border-t border-gray-50">
             <p className="text-xs text-gray-500 mb-2">Amenities</p>
-            <AmenitiesEditor value={amenitiesDraft} onChange={(v) => { setAmenitiesDraft(v); save("amenities")(v); }} />
+            <AmenitiesEditor value={amenitiesDraft} onChange={saveAmenities} />
           </div>
         </div>
 
@@ -1157,16 +1224,6 @@ export default function PropertyDetail() {
               parsedNotes={parsedNotes}
               onSave={save("internal_notes")}
             />
-            {scrapedAmenities.length > 0 && (
-              <div>
-                <p className="text-xs text-gray-500 mb-1">Amenities</p>
-                <div className="flex flex-wrap gap-1.5">
-                  {scrapedAmenities.map((a, i) => (
-                    <span key={i} className="text-xs bg-blue-50 text-blue-700 px-2 py-0.5 rounded-full">{a}</span>
-                  ))}
-                </div>
-              </div>
-            )}
             {scrapedLocation.length > 0 && (
               <div>
                 <p className="text-xs text-gray-500 mb-1">Location Highlights</p>
