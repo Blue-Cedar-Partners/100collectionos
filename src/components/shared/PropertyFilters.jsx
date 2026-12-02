@@ -10,34 +10,37 @@ const ONBOARDING_STATUSES = ["not_started", "in_progress", "complete"];
 const PHOTO_STATUSES = ["not_started", "scheduled", "completed", "approved"];
 const BEDROOM_OPTIONS = ["1", "2", "3", "4", "5", "6+"];
 
-export default function PropertyFilters({ partners = [], onChange, showArchived = false, onShowArchivedChange, hideStatusAndArchived = false }) {
-  const [search, setSearch] = useState("");
-  const [status, setStatus] = useState("all");
-  const [partnerId, setPartnerId] = useState("all");
-  const [partnerName, setPartnerName] = useState("all");
-  const [propertyType, setPropertyType] = useState("all");
-  const [onboardingStatus, setOnboardingStatus] = useState("all");
-  const [photoStatus, setPhotoStatus] = useState("all");
-  const [minBedrooms, setMinBedrooms] = useState("all");
+const EMPTY_FILTERS = {
+  search: "",
+  status: "all",
+  partnerId: "all",
+  partnerName: "all",
+  propertyType: "all",
+  onboardingStatus: "all",
+  photoStatus: "all",
+  minBedrooms: "all",
+};
+
+export default function PropertyFilters({
+  partners = [],
+  value,
+  onChange,
+  showArchived = false,
+  onShowArchivedChange,
+  hideStatusAndArchived = false,
+}) {
+  const filters = { ...EMPTY_FILTERS, ...(value || {}) };
   const [showAdvanced, setShowAdvanced] = useState(false);
 
-  const emit = (overrides) => {
-    const filters = { search, status, partnerId, partnerName, propertyType, onboardingStatus, photoStatus, minBedrooms, ...overrides };
-    onChange(filters);
+  const patch = (overrides) => {
+    onChange?.({ ...filters, ...overrides });
   };
 
-  const update = (key, value, setter) => {
-    setter(value);
-    emit({ [key]: value });
-  };
+  const activeCount =
+    [filters.status, filters.partnerId, filters.propertyType, filters.onboardingStatus, filters.photoStatus, filters.minBedrooms]
+      .filter((v) => v !== "all").length + (filters.search ? 1 : 0);
 
-  const activeCount = [status, partnerId, propertyType, onboardingStatus, photoStatus, minBedrooms].filter(v => v !== "all").length + (search ? 1 : 0);
-
-  const reset = () => {
-    setSearch(""); setStatus("all"); setPartnerId("all"); setPartnerName("all"); setPropertyType("all");
-    setOnboardingStatus("all"); setPhotoStatus("all"); setMinBedrooms("all");
-    onChange({ search: "", status: "all", partnerId: "all", partnerName: "all", propertyType: "all", onboardingStatus: "all", photoStatus: "all", minBedrooms: "all" });
-  };
+  const reset = () => onChange?.({ ...EMPTY_FILTERS });
 
   return (
     <div className="space-y-3">
@@ -47,16 +50,17 @@ export default function PropertyFilters({ partners = [], onChange, showArchived 
           <Input
             placeholder="Search by name, market, address..."
             className="pl-9 bg-white"
-            value={search}
-            onChange={e => update("search", e.target.value, setSearch)}
+            value={filters.search}
+            onChange={(e) => patch({ search: e.target.value })}
           />
         </div>
-        <Select value={partnerId} onValueChange={v => {
-          const selected = partners.find(p => p.id === v);
-          setPartnerId(v);
-          setPartnerName(selected?.partner_name || "all");
-          emit({ partnerId: v, partnerName: selected?.partner_name || "all" });
-        }}>
+        <Select
+          value={filters.partnerId}
+          onValueChange={(v) => {
+            const selected = partners.find((p) => p.id === v);
+            patch({ partnerId: v, partnerName: selected?.partner_name || "all" });
+          }}
+        >
           <SelectTrigger className="w-52 bg-white"><SelectValue placeholder="Filter by Partner" /></SelectTrigger>
           <SelectContent>
             <SelectItem value="all">All Partners</SelectItem>
@@ -68,7 +72,7 @@ export default function PropertyFilters({ partners = [], onChange, showArchived 
           </SelectContent>
         </Select>
         {!hideStatusAndArchived && (
-          <Select value={status} onValueChange={v => update("status", v, setStatus)}>
+          <Select value={filters.status} onValueChange={(v) => patch({ status: v })}>
             <SelectTrigger className="w-40 bg-white"><SelectValue placeholder="Status" /></SelectTrigger>
             <SelectContent>
               <SelectItem value="all">All Statuses</SelectItem>
@@ -107,28 +111,28 @@ export default function PropertyFilters({ partners = [], onChange, showArchived 
 
       {showAdvanced && (
         <div className="flex flex-wrap gap-3 p-4 bg-gray-50 rounded-xl border border-gray-100">
-          <Select value={propertyType} onValueChange={v => update("propertyType", v, setPropertyType)}>
+          <Select value={filters.propertyType} onValueChange={(v) => patch({ propertyType: v })}>
             <SelectTrigger className="w-44 bg-white text-sm"><SelectValue placeholder="Property Type" /></SelectTrigger>
             <SelectContent>
               <SelectItem value="all">All Types</SelectItem>
               {PROPERTY_TYPES.map(t => <SelectItem key={t} value={t}>{t.replace(/\b\w/g, c => c.toUpperCase())}</SelectItem>)}
             </SelectContent>
           </Select>
-          <Select value={minBedrooms} onValueChange={v => update("minBedrooms", v, setMinBedrooms)}>
+          <Select value={filters.minBedrooms} onValueChange={(v) => patch({ minBedrooms: v })}>
             <SelectTrigger className="w-44 bg-white text-sm"><SelectValue placeholder="Min Bedrooms" /></SelectTrigger>
             <SelectContent>
               <SelectItem value="all">Any Bedrooms</SelectItem>
               {BEDROOM_OPTIONS.map(b => <SelectItem key={b} value={b}>{b === "6+" ? "6+ bedrooms" : `${b}+ bedrooms`}</SelectItem>)}
             </SelectContent>
           </Select>
-          <Select value={onboardingStatus} onValueChange={v => update("onboardingStatus", v, setOnboardingStatus)}>
+          <Select value={filters.onboardingStatus} onValueChange={(v) => patch({ onboardingStatus: v })}>
             <SelectTrigger className="w-48 bg-white text-sm"><SelectValue placeholder="Onboarding Status" /></SelectTrigger>
             <SelectContent>
               <SelectItem value="all">All Onboarding</SelectItem>
               {ONBOARDING_STATUSES.map(s => <SelectItem key={s} value={s}>{s.replace(/_/g, " ").replace(/\b\w/g, c => c.toUpperCase())}</SelectItem>)}
             </SelectContent>
           </Select>
-          <Select value={photoStatus} onValueChange={v => update("photoStatus", v, setPhotoStatus)}>
+          <Select value={filters.photoStatus} onValueChange={(v) => patch({ photoStatus: v })}>
             <SelectTrigger className="w-48 bg-white text-sm"><SelectValue placeholder="Photography Status" /></SelectTrigger>
             <SelectContent>
               <SelectItem value="all">All Photography</SelectItem>

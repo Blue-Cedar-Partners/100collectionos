@@ -179,48 +179,68 @@ export default function Properties() {
   // While searching, look across Active + Draft so status mismatches (e.g. Base44
   // active / propertiesbase44 draft) don't hide an exact name match.
   const searching = searchTokens.length > 0;
-  const tabBase = tab === "archived"
-    ? properties.filter(p => p.archived_at)
-    : tab === "check-link"
-      ? properties.filter(isBrokenLink)
-      : properties.filter(p => !p.archived_at);
 
-  const filtered = tabBase.filter(p => {
-    const haystack = [
-      p.property_name,
-      p.name,
-      p.market,
-      p.destination,
-      p.address,
-      p.location_full,
-      p.partner_name,
-    ]
-      .map((v) => String(v || "").toLowerCase())
-      .join(" ");
-    const matchesSearch = !searching || searchTokens.every((token) => haystack.includes(token));
-    const matchesTab =
-      tab === "archived" || tab === "check-link" || searching
-        ? true
-        : p.status === tab;
-    const matchesPartner = filters.partnerId === "all" ||
-      p.partner_id === filters.partnerId ||
-      (filters.partnerName !== "all" && p.partner_name === filters.partnerName);
-    const matchesType = filters.propertyType === "all" || p.property_type === filters.propertyType;
-    const matchesOnboarding = filters.onboardingStatus === "all" || p.onboarding_status === filters.onboardingStatus;
-    const matchesPhoto = filters.photoStatus === "all" || p.photography_status === filters.photoStatus;
-    const matchesBeds = filters.minBedrooms === "all" || (
-      filters.minBedrooms === "6+" ? (p.bedrooms || 0) >= 6 : (p.bedrooms || 0) >= parseInt(filters.minBedrooms)
-    );
-    return matchesSearch && matchesTab && matchesPartner && matchesType && matchesOnboarding && matchesPhoto && matchesBeds;
-  }).sort((a, b) => {
-    // Newest first: use the most recent of the Supabase created_at and the
-    // Base44 entity created_date (Supabase's is null for many imported rows).
-    const sortDate = (p) => Math.max(
-      new Date(p.created_date || 0).getTime(),
-      new Date(p.b44_created_date || 0).getTime()
-    );
-    return sortDate(b) - sortDate(a);
-  });
+  const filtered = React.useMemo(() => {
+    const tabBase = tab === "archived"
+      ? properties.filter((p) => p.archived_at)
+      : tab === "check-link"
+        ? properties.filter(isBrokenLink)
+        : properties.filter((p) => !p.archived_at);
+
+    return tabBase
+      .filter((p) => {
+        const haystack = [
+          p.property_name,
+          p.name,
+          p.market,
+          p.destination,
+          p.address,
+          p.location_full,
+          p.partner_name,
+        ]
+          .map((v) => String(v || "").toLowerCase())
+          .join(" ");
+        const matchesSearch =
+          !searching || searchTokens.every((token) => haystack.includes(token));
+        const matchesTab =
+          tab === "archived" || tab === "check-link" || searching
+            ? true
+            : String(p.status || "").toLowerCase() === tab;
+        const matchesPartner =
+          filters.partnerId === "all" ||
+          p.partner_id === filters.partnerId ||
+          (filters.partnerName !== "all" && p.partner_name === filters.partnerName);
+        const matchesType =
+          filters.propertyType === "all" || p.property_type === filters.propertyType;
+        const matchesOnboarding =
+          filters.onboardingStatus === "all" ||
+          p.onboarding_status === filters.onboardingStatus;
+        const matchesPhoto =
+          filters.photoStatus === "all" || p.photography_status === filters.photoStatus;
+        const matchesBeds =
+          filters.minBedrooms === "all" ||
+          (filters.minBedrooms === "6+"
+            ? Number(p.bedrooms || 0) >= 6
+            : Number(p.bedrooms || 0) >= parseInt(filters.minBedrooms, 10));
+        return (
+          matchesSearch &&
+          matchesTab &&
+          matchesPartner &&
+          matchesType &&
+          matchesOnboarding &&
+          matchesPhoto &&
+          matchesBeds
+        );
+      })
+      .sort((a, b) => {
+        const sortDate = (p) =>
+          Math.max(
+            new Date(p.created_date || 0).getTime(),
+            new Date(p.b44_created_date || 0).getTime()
+          );
+        return sortDate(b) - sortDate(a);
+      });
+  }, [properties, tab, searching, searchQuery, filters]);
 
   // Selection helpers
   const toggleSelect = (id) => {
@@ -315,7 +335,12 @@ export default function Properties() {
         ))}
       </div>
 
-      <PropertyFilters partners={partners} onChange={setFilters} hideStatusAndArchived />
+      <PropertyFilters
+        partners={partners}
+        value={filters}
+        onChange={setFilters}
+        hideStatusAndArchived
+      />
 
       {tab === "check-link" && (
         <div className="flex flex-col sm:flex-row sm:items-center gap-3 rounded-xl border border-gray-200 bg-white px-4 py-3">
