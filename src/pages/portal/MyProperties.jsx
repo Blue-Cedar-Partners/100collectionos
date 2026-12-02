@@ -199,9 +199,19 @@ export default function MyProperties() {
     // Hide inactive portfolio properties unless they were terminated (those show with a terminated state)
     if (item._isPortfolio && itemStatus === "inactive" && item.offboarding_status !== "terminated") return false;
     const matchStatus = statusFilter === "all" || itemStatus === statusFilter;
-    const name = item.property_name || "";
-    const loc = item.location_full || item.location_city || item.address || item.market || "";
-    const matchSearch = !search || name.toLowerCase().includes(search.toLowerCase()) || loc.toLowerCase().includes(search.toLowerCase());
+    const q = String(search || "").trim().toLowerCase();
+    const haystack = [
+      item.property_name,
+      item.name,
+      item.location_full,
+      item.location_city,
+      item.address,
+      item.market,
+      item.partner_name,
+    ]
+      .map((v) => String(v || "").toLowerCase())
+      .join(" ");
+    const matchSearch = !q || haystack.includes(q);
     return matchStatus && matchSearch;
   });
 

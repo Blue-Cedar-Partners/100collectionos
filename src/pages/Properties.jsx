@@ -181,12 +181,20 @@ export default function Properties() {
       : properties.filter(p => !p.archived_at);
 
   const filtered = tabBase.filter(p => {
-    const s = filters.search?.toLowerCase();
-    const matchesSearch = !s ||
-      p.property_name?.toLowerCase().includes(s) ||
-      p.market?.toLowerCase().includes(s) ||
-      p.address?.toLowerCase().includes(s) ||
-      p.partner_name?.toLowerCase().includes(s);
+    // Case-insensitive: "old", "Old", and "OLD" all match "Old Met 202".
+    const s = String(filters.search || "").trim().toLowerCase();
+    const haystack = [
+      p.property_name,
+      p.name,
+      p.market,
+      p.destination,
+      p.address,
+      p.location_full,
+      p.partner_name,
+    ]
+      .map((v) => String(v || "").toLowerCase())
+      .join(" ");
+    const matchesSearch = !s || haystack.includes(s);
     const matchesTab = tab === "archived" || tab === "check-link" ? true : p.status === tab;
     const matchesPartner = filters.partnerId === "all" ||
       p.partner_id === filters.partnerId ||

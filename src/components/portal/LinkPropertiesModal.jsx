@@ -23,10 +23,11 @@ export default function LinkPropertiesModal({ partner, onClose, onEditProperty }
 
   const unlinked = allProperties.filter(p => {
     const notLinked = !isLinkedToPartner(p);
-    const matchesSearch = !search ||
-      p.property_name?.toLowerCase().includes(search.toLowerCase()) ||
-      p.partner_name?.toLowerCase().includes(search.toLowerCase()) ||
-      p.market?.toLowerCase().includes(search.toLowerCase());
+    const q = String(search || "").trim().toLowerCase();
+    const haystack = [p.property_name, p.name, p.partner_name, p.market, p.destination]
+      .map((v) => String(v || "").toLowerCase())
+      .join(" ");
+    const matchesSearch = !q || haystack.includes(q);
     return notLinked && matchesSearch;
   });
 
