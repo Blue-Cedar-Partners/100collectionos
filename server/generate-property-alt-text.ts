@@ -130,13 +130,18 @@ async function syncVisionAltsToImageMetadata(
   return { updated };
 }
 
+function sleep(ms: number) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
 async function visionAltViaOpenAI(imageUrl: string): Promise<string | null> {
   const gatewayKey = String(process.env.AI_GATEWAY_API_KEY || "").trim();
   const oidc = String(process.env.VERCEL_OIDC_TOKEN || "").trim();
   const key = gatewayKey || oidc || String(process.env.OPENAI_API_KEY || "").trim();
+  const usingGateway = !!(gatewayKey || oidc);
   const base = String(
     process.env.AI_GATEWAY_BASE_URL ||
-      (gatewayKey || oidc ? "https://ai-gateway.vercel.sh/v1" : "") ||
+      (usingGateway ? "https://ai-gateway.vercel.sh/v1" : "") ||
       process.env.OPENAI_BASE_URL ||
       "https://api.openai.com/v1"
   ).replace(/\/$/, "");
@@ -145,18 +150,13 @@ async function visionAltViaOpenAI(imageUrl: string): Promise<string | null> {
   const model = String(
     process.env.AI_GATEWAY_VISION_MODEL ||
       process.env.OPENAI_VISION_MODEL ||
-      (gatewayKey || oidc ? "openai/gpt-4o-mini" : "gpt-4o-mini")
+      (usingGateway ? "openai/gpt-4o-mini" : "gpt-4o-mini")
   ).trim();
 
-  try {
-    const res = await fetch(`${base}/chat/completions`, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${key}`,
-        "Content-Type": "application/json",
-      },
-      signal: AbortSignal.timeout(45000),
-      body: JSON.stringify({
+  const maxAttempts = 5;
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      const payload: Record<string, unknown> = {
         model,
         max_tokens: 80,
         messages: [
@@ -168,26 +168,55 @@ async function visionAltViaOpenAI(imageUrl: string): Promise<string | null> {
             ],
           },
         ],
-      }),
-    });
-    if (!res.ok) {
-      const errText = await res.text().catch(() => "");
-      console.warn(
-        "[generatePropertyAltText] openai vision status",
-        res.status,
-        errText.slice(0, 160)
-      );
+      };
+      // Prefer OpenAI over Azure — Azure team limit is ~5 RPM and stalls bulk backfill.
+      if (usingGateway) {
+        payload.providerOptions = { gateway: { order: ["openai", "azure"] } };
+      }
+
+      const res = await fetch(`${base}/chat/completions`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${key}`,
+          "Content-Type": "application/json",
+        },
+        signal: AbortSignal.timeout(45000),
+        body: JSON.stringify(payload),
+      });
+      if (res.status === 429) {
+        const errText = await res.text().catch(() => "");
+        const waitMs = Math.min(60000, 8000 * attempt);
+        console.warn(
+          `[generatePropertyAltText] openai vision 429 (attempt ${attempt}/${maxAttempts}), waiting ${waitMs}ms`,
+          errText.slice(0, 120)
+        );
+        await sleep(waitMs);
+        continue;
+      }
+      if (!res.ok) {
+        const errText = await res.text().catch(() => "");
+        console.warn(
+          "[generatePropertyAltText] openai vision status",
+          res.status,
+          errText.slice(0, 160)
+        );
+        return null;
+      }
+      const data = await res.json();
+      const text = String(data?.choices?.[0]?.message?.content || "")
+        .replace(/^["']|["']$/g, "")
+        .trim();
+      return text.slice(0, 200) || null;
+    } catch (e: any) {
+      console.warn("[generatePropertyAltText] openai vision failed", e?.message || e);
+      if (attempt < maxAttempts) {
+        await sleep(2000 * attempt);
+        continue;
+      }
       return null;
     }
-    const data = await res.json();
-    const text = String(data?.choices?.[0]?.message?.content || "")
-      .replace(/^["']|["']$/g, "")
-      .trim();
-    return text.slice(0, 200) || null;
-  } catch (e: any) {
-    console.warn("[generatePropertyAltText] openai vision failed", e?.message || e);
-    return null;
   }
+  return null;
 }
 
 /** Base44 Core.InvokeLLM with file_urls — works with BASE44_ACCESS_TOKEN. */
@@ -251,8 +280,8 @@ async function loadProperty(propertyId: string) {
 }
 
 /**
- * Ensure every photo_url has a non-empty alt text. Fills gaps with contextual
- * descriptions; optionally upgrades empty/generic slots via vision.
+ * Ensure photo_urls have alt text. With useVision, only writes vision (or other
+ * non-template) copy — never persists contextual template placeholders.
  */
 export async function ensurePropertyAltTexts(
   propertyId: string,
@@ -263,6 +292,8 @@ export async function ensurePropertyAltTexts(
     force?: boolean;
     /** When using vision, also replace template/generic alts. */
     replaceGeneric?: boolean;
+    /** Clear template alts to empty when vision cannot fill them. Default true with vision. */
+    clearGenericOnMiss?: boolean;
   } = {}
 ) {
   const row = await loadProperty(propertyId);
@@ -289,18 +320,24 @@ export async function ensurePropertyAltTexts(
   };
 
   let filled = 0;
+  let cleared = 0;
   let visionUsed = 0;
   const useVision = !!opts.useVision;
   const force = !!opts.force;
   const replaceGeneric = opts.replaceGeneric !== false && useVision;
+  const clearGenericOnMiss =
+    opts.clearGenericOnMiss !== undefined
+      ? !!opts.clearGenericOnMiss
+      : useVision;
   const visionLimit = Math.max(0, Number(opts.visionLimit ?? (useVision ? 48 : 12)) || 0);
 
   for (let i = 0; i < photoUrls.length; i++) {
     const current = alts[i];
+    const currentIsGeneric = isGenericAlt(current, meta.name);
     const shouldFill =
       force ||
       needsAlt(current) ||
-      (replaceGeneric && isGenericAlt(current, meta.name));
+      (replaceGeneric && currentIsGeneric);
     if (!shouldFill) continue;
 
     let alt: string | null = null;
@@ -308,16 +345,26 @@ export async function ensurePropertyAltTexts(
       alt = await visionAltForUrl(photoUrls[i]);
       if (alt) visionUsed += 1;
     }
-    // Keep an existing custom alt if vision fails; only fall back to template when empty/generic.
-    if (!alt) {
-      if (!needsAlt(current) && !isGenericAlt(current, meta.name) && !force) {
-        continue;
-      }
-      alt = contextualAlt(i, meta);
+
+    if (alt) {
+      if (alt === current) continue;
+      alts[i] = alt;
+      filled += 1;
+      continue;
     }
-    if (alt === current) continue;
-    alts[i] = alt;
-    filled += 1;
+
+    // Never persist template placeholders. Keep custom alts; clear templates.
+    if (!needsAlt(current) && !currentIsGeneric && !force) continue;
+    if (clearGenericOnMiss && currentIsGeneric) {
+      alts[i] = "";
+      cleared += 1;
+      filled += 1;
+      continue;
+    }
+    if (!useVision && needsAlt(current)) {
+      // Non-vision gap-fill still avoided — leave empty rather than invent templates.
+      continue;
+    }
   }
 
   if (filled > 0) {
@@ -371,32 +418,48 @@ export async function ensurePropertyAltTexts(
     photo_alt_texts: alts,
     generated_count: filled,
     vision_count: visionUsed,
+    cleared_generic: cleared,
     total: photoUrls.length,
     filled,
   };
 }
 
-/** Backfill every property that has photos but missing/short alt arrays. */
+function propertyNeedsVisionAltPass(data: Record<string, any>): {
+  needed: boolean;
+  genericSlots: number;
+  photoCount: number;
+} {
+  const urls = asStringArray(data?.photo_urls).filter(Boolean);
+  const alts = asStringArray(data?.photo_alt_texts);
+  const name = String(data?.property_name || "").trim();
+  let genericSlots = 0;
+  for (let i = 0; i < urls.length; i++) {
+    if (isGenericAlt(String(alts[i] || ""), name)) genericSlots += 1;
+  }
+  return {
+    needed: genericSlots > 0,
+    genericSlots,
+    photoCount: urls.length,
+  };
+}
+
+/** Backfill properties that still have empty or template photo alts (vision). */
 export async function ensureAllPropertyAltTexts(
-  opts: { limit?: number; activeOnly?: boolean } = {}
+  opts: {
+    limit?: number;
+    activeOnly?: boolean;
+    useVision?: boolean;
+    visionLimit?: number;
+  } = {}
 ) {
   const pool = getNeonPool();
   const limit = Math.min(5000, Math.max(1, Number(opts.limit) || 1000));
   const activeOnly = opts.activeOnly !== false;
+  const useVision = opts.useVision !== false;
   const { rows } = await pool.query(
-    `SELECT id
+    `SELECT id, data
      FROM base44.property
      WHERE jsonb_array_length(COALESCE(data->'photo_urls','[]'::jsonb)) > 0
-       AND (
-         data->'photo_alt_texts' IS NULL
-         OR jsonb_typeof(data->'photo_alt_texts') <> 'array'
-         OR jsonb_array_length(COALESCE(data->'photo_alt_texts','[]'::jsonb))
-            < jsonb_array_length(data->'photo_urls')
-         OR EXISTS (
-           SELECT 1 FROM jsonb_array_elements_text(COALESCE(data->'photo_alt_texts','[]'::jsonb)) t(v)
-           WHERE trim(v) = ''
-         )
-       )
        AND (
          $2::boolean = false
          OR (
@@ -406,15 +469,41 @@ export async function ensureAllPropertyAltTexts(
        )
      ORDER BY updated_date DESC NULLS LAST
      LIMIT $1`,
-    [limit, activeOnly]
+    [Math.min(5000, limit * 5), activeOnly]
   );
 
-  const results: Array<{ id: string; filled?: number; error?: string }> = [];
-  for (const r of rows) {
+  const targets = rows
+    .map((r) => ({
+      id: String(r.id),
+      ...propertyNeedsVisionAltPass(r.data || {}),
+    }))
+    .filter((r) => r.needed)
+    .slice(0, limit);
+
+  const results: Array<{
+    id: string;
+    filled?: number;
+    vision_count?: number;
+    genericSlots?: number;
+    error?: string;
+  }> = [];
+  for (const r of targets) {
     try {
-      const out = await ensurePropertyAltTexts(String(r.id), { useVision: false });
+      const out = await ensurePropertyAltTexts(r.id, {
+        useVision,
+        replaceGeneric: true,
+        clearGenericOnMiss: true,
+        visionLimit: opts.visionLimit ?? (useVision ? 200 : 0),
+      });
       if ("error" in out && out.error) results.push({ id: r.id, error: out.error });
-      else results.push({ id: r.id, filled: (out as any).filled || 0 });
+      else {
+        results.push({
+          id: r.id,
+          filled: (out as any).filled || 0,
+          vision_count: (out as any).vision_count || 0,
+          genericSlots: r.genericSlots,
+        });
+      }
     } catch (e: any) {
       results.push({ id: r.id, error: e?.message || "failed" });
     }
@@ -422,6 +511,7 @@ export async function ensureAllPropertyAltTexts(
   return {
     success: true,
     processed: results.length,
+    remaining_candidates: Math.max(0, rows.filter((r) => propertyNeedsVisionAltPass(r.data || {}).needed).length - targets.length),
     results,
   };
 }
@@ -436,7 +526,11 @@ export async function handleGeneratePropertyAltText(req: any, res: any, body: an
   if ("error" in gate && gate.error) return json(res, gate.error, { error: gate.message });
 
   if (body?.action === "ensure_all") {
-    const out = await ensureAllPropertyAltTexts({ limit: body?.limit });
+    const out = await ensureAllPropertyAltTexts({
+      limit: body?.limit,
+      useVision: body?.use_vision !== false,
+      visionLimit: body?.vision_limit,
+    });
     return json(res, 200, out);
   }
 
