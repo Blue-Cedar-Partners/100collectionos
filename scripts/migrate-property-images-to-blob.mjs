@@ -7,7 +7,7 @@
  *
  * Usage:
  *   node scripts/migrate-property-images-to-blob.mjs [--dry-run] [--limit=N]
- *     [--active-only] [--rewrite-only]
+ *     [--active-only] [--rewrite-only] [--destination=wailea]
  *
  * Resume-safe: scripts/.property-images-to-blob-map.json
  */
@@ -56,6 +56,10 @@ const activeOnly = args.includes("--active-only");
 const rewriteOnly = args.includes("--rewrite-only");
 const limitArg = args.find((a) => a.startsWith("--limit="));
 const limit = limitArg ? Number(limitArg.split("=")[1]) : null;
+const destinationArg = args.find((a) => a.startsWith("--destination="));
+const destinationNeedle = destinationArg
+  ? destinationArg.split("=").slice(1).join("=").trim().toLowerCase()
+  : "";
 
 /** Partner originals can exceed the portal's 15MB upload cap; Blob allows larger. */
 const MAX_BYTES = 40 * 1024 * 1024;
@@ -368,23 +372,44 @@ async function main() {
     `Migrate property images → Blob (${dryRun ? "dry-run" : "live"}${
       activeOnly ? ", active-only" : ""
     }${rewriteOnly ? ", rewrite-only" : ""}${
+      destinationNeedle ? `, destination~${destinationNeedle}` : ""
+    }${
       Number.isFinite(limit) && limit > 0 ? `, limit=${limit}` : ""
     })`
   );
   console.log(`Existing map entries: ${Object.keys(urlMap).length}`);
   console.log("Before:", await summary());
 
-  const where = activeOnly
-    ? `WHERE COALESCE(active, true) = true AND archived_at IS NULL`
-    : `WHERE TRUE`;
+  const clauses = [];
+  const params = [];
+  if (activeOnly) {
+    clauses.push(`COALESCE(active, true) = true AND archived_at IS NULL`);
+  }
+  if (destinationNeedle) {
+    params.push(`%${destinationNeedle}%`);
+    const idx = params.length;
+    clauses.push(`(
+      lower(COALESCE(destination, '')) LIKE $${idx}
+      OR lower(COALESCE(market, '')) LIKE $${idx}
+      OR lower(COALESCE(url, '')) LIKE $${idx}
+      OR lower(COALESCE(listing_url, '')) LIKE $${idx}
+      OR lower(COALESCE(hundred_collection_url, '')) LIKE $${idx}
+      OR lower(COALESCE(vrm_url, '')) LIKE $${idx}
+      OR lower(COALESCE(name, '')) LIKE $${idx}
+    )`);
+  }
+  const where = clauses.length > 0 ? `WHERE ${clauses.join(" AND ")}` : `WHERE TRUE`;
 
   const list = await withDb(async (client) => {
-    const { rows } = await client.query(`
+    const { rows } = await client.query(
+      `
       SELECT id, name, property_image, images, photo_urls, vrm_images
       FROM cms.properties
       ${where}
       ORDER BY name NULLS LAST, id
-    `);
+    `,
+      params
+    );
     const needing = rows.filter(rowNeedsMigration);
     return Number.isFinite(limit) && limit > 0 ? needing.slice(0, limit) : needing;
   });
