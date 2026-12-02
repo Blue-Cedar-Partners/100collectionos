@@ -93,7 +93,7 @@ Deno.serve(async (req) => {
       // so list views get a small payload — full propertiesbase44 with images
       // can exceed the response size limit and fail in the browser.
       const lite = body.lite === true;
-      const LITE_COLUMNS = 'row_id,id,created_at,name,destination,url,bedrooms,bathrooms,occupancy,house_type,partner_name,partner_id,address,status,active,onboarding_status,photography_status,launch_date,portal_visible,vrm_url';
+      const LITE_COLUMNS = 'row_id,id,created_at,name,destination,url,bedrooms,bathrooms,occupancy,house_type,partner_name,partner_id,address,status,active,onboarding_status,photography_status,launch_date,portal_visible,vrm_url,last_page_check_status,property_image';
       const buildQuery = () => {
         let q = supabase.from('propertiesbase44').select(lite ? LITE_COLUMNS : '*').order('created_at', { ascending: false });
         if (filters?.partner_id) q = q.eq('partner_id', filters.partner_id);
@@ -336,7 +336,7 @@ Deno.serve(async (req) => {
       }
       const urls = [...urlSet];
       if (urls.length === 0) return Response.json({ properties: [] });
-      const LITE_COLUMNS = 'row_id,id,created_at,name,destination,url,bedrooms,bathrooms,occupancy,house_type,partner_name,partner_id,address,status,active,onboarding_status,photography_status,launch_date,portal_visible,vrm_url';
+      const LITE_COLUMNS = 'row_id,id,created_at,name,destination,url,bedrooms,bathrooms,occupancy,house_type,partner_name,partner_id,address,status,active,onboarding_status,photography_status,launch_date,portal_visible,vrm_url,last_page_check_status,property_image';
       const [{ data: byVrm, error: e1 }, { data: byUrlRows, error: e2 }] = await Promise.all([
         supabase.from('propertiesbase44').select(LITE_COLUMNS).in('vrm_url', urls),
         supabase.from('propertiesbase44').select(LITE_COLUMNS).in('url', urls),

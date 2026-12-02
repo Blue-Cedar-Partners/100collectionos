@@ -783,8 +783,37 @@ async function handleSupabaseProperties(res: any, body: any) {
   const { action, id, data, filters, search, url } = body || {};
   const lim = Math.min(Number(body.limit || 500), 10000);
   const rowSql = `SELECT * FROM supabase.propertiesbase44`;
+  // `lite` omits heavy columns (property_source/html, ai_search, images, text, …).
+  // Full SELECT * for ~1.2k rows is ~13MB and can exceed response limits, so older
+  // properties (e.g. Old Met 202) never reach the All Properties client filter.
+  const LITE_COLUMNS = [
+    "row_id",
+    "id",
+    "created_at",
+    "name",
+    "destination",
+    "url",
+    "vrm_url",
+    "bedrooms",
+    "bathrooms",
+    "half_bathrooms",
+    "occupancy",
+    "house_type",
+    "partner_name",
+    "partner_id",
+    "address",
+    "status",
+    "active",
+    "onboarding_status",
+    "photography_status",
+    "launch_date",
+    "portal_visible",
+    "last_page_check_status",
+    "property_image",
+  ].join(", ");
 
   if (action === "list") {
+    const listSql = `SELECT ${body?.lite === true ? LITE_COLUMNS : "*"} FROM supabase.propertiesbase44`;
     const clauses: string[] = [];
     const params: any[] = [];
     let i = 1;
@@ -812,7 +841,7 @@ async function handleSupabaseProperties(res: any, body: any) {
     const where = clauses.length ? `WHERE ${clauses.join(" AND ")}` : "";
     params.push(lim);
     const { rows } = await pool.query(
-      `${rowSql} ${where} ORDER BY created_at DESC NULLS LAST LIMIT $${i}`,
+      `${listSql} ${where} ORDER BY created_at DESC NULLS LAST LIMIT $${i}`,
       params
     );
     return json(res, 200, { properties: rows.map((r) => fromSupabase(r)) });
