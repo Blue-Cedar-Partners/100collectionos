@@ -135,9 +135,11 @@ export async function syncPropertyRecordToCms(
   const active =
     asBool(source.active) ??
     (status === "active" || status === "live" ? true : status ? false : null);
+  // Active listings are always portal-visible; ignore stale "Hidden" flags.
   const portalVisible =
-    asBool(source.portal_visible) ??
-    (status === "active" || status === "live" ? true : status ? false : null);
+    status === "active" || status === "live"
+      ? true
+      : asBool(source.portal_visible) ?? (status ? false : null);
 
   // Prefer the partner listing / VRM URL for identity matching. fromSupabase maps
   // `listing_url` to the public site path (`url`), which does not match portal rows.

@@ -130,7 +130,7 @@ export default function PartnerPropertiesTab({ properties, partnerId, partner, s
       const cmsPayload = {
         status: nextStatus,
         active: nextStatus === "active",
-        portal_visible: nextStatus === "active",
+        ...(nextStatus === "active" ? { portal_visible: true } : {}),
         ...(nextStatus === "active"
           ? { archived_at: null, archived_by_user_id: null }
           : {
@@ -156,7 +156,7 @@ export default function PartnerPropertiesTab({ properties, partnerId, partner, s
       const sbPayload = {
         status: nextStatus,
         active: nextStatus === "active",
-        ...(nextStatus !== "active" ? { portal_visible: false } : {}),
+        ...(nextStatus === "active" ? { portal_visible: true } : {}),
       };
       let sbUpdated = false;
       if (sbId || lookupUrl) {

@@ -179,7 +179,13 @@ function fromSupabase(row: any) {
     onboarding_status: source.onboarding_status || "not_started",
     photography_status: source.photography_status || "not_started",
     launch_date: source.launch_date,
-    portal_visible: source.portal_visible || false,
+    portal_visible:
+      source.status === "active" ||
+      source.active === true ||
+      source.active === "true" ||
+      source.portal_visible === true ||
+      source.portal_visible === "true" ||
+      false,
     partner_id: source.partner_id,
     latitude: source.latitude,
     longitude: source.longitude,

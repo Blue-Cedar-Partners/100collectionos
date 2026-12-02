@@ -96,11 +96,9 @@ function buildPublicRecord(property: Record<string, any>, destination: string) {
 
   let status = asString(property.status) || "draft";
   let active = status === "active";
-  // Default published properties to visible unless explicitly hidden.
-  // Previously null/undefined portal_visible became false and hid live pages.
-  const explicitHide =
-    property.portal_visible === false || property.portal_visible === "false";
-  let portalVisible = explicitHide ? false : active ? true : property.portal_visible === true || property.portal_visible === "true";
+  // Active listings are always portal-visible. The old per-property "Hidden"
+  // toggle is unused (partner My Properties + live site key off status/active).
+  let portalVisible = active ? true : property.portal_visible === true || property.portal_visible === "true";
   if (
     property.offboarding_status === "temporary_offline" ||
     property.offboarding_status === "terminated"

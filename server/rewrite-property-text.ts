@@ -141,7 +141,15 @@ ${opts.notes ? `\nEditor notes for this rewrite:\n${trimStr(opts.notes, 1000)}\n
 }
 
 const GATEWAY_PREFERRED_MODEL = "openai/gpt-6-astra";
-const GATEWAY_FALLBACK_MODEL = "openai/gpt-4o-mini";
+/** Gateway team limits are ~5 RPM per model — rotate to raise bulk throughput. */
+const GATEWAY_TEXT_MODELS = [
+  GATEWAY_PREFERRED_MODEL,
+  "openai/gpt-4o-mini",
+  "openai/gpt-4.1-mini",
+  "openai/gpt-4o",
+  "google/gemini-2.5-flash",
+  "anthropic/claude-sonnet-4",
+];
 
 function resolveGatewayAuth(): { key: string; base: string; models: string[] } {
   const gatewayKey = String(process.env.AI_GATEWAY_API_KEY || "").trim();
@@ -153,7 +161,11 @@ function resolveGatewayAuth(): { key: string; base: string; models: string[] } {
   const preferred = String(
     process.env.AI_GATEWAY_MODEL || process.env.OPENAI_TEXT_MODEL || GATEWAY_PREFERRED_MODEL
   ).trim();
-  const models = [preferred, GATEWAY_FALLBACK_MODEL].filter(
+  const fromEnv = String(process.env.AI_GATEWAY_TEXT_MODELS || "")
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const models = [preferred, ...fromEnv, ...GATEWAY_TEXT_MODELS].filter(
     (m, i, arr) => m && arr.indexOf(m) === i
   );
   if (!key) {
@@ -162,11 +174,32 @@ function resolveGatewayAuth(): { key: string; base: string; models: string[] } {
   return { key, base, models };
 }
 
-function isFreeTierBlocked(status: number, errText: string): boolean {
-  if (status !== 403 && status !== 402) return false;
-  return /free tier|buy ai gateway credit|insufficient_funds|no_providers_available/i.test(
-    errText
-  );
+function isRetryableModelError(status: number, errText: string): boolean {
+  if (status === 429 || status === 503) return true;
+  if (status === 403 || status === 402) {
+    return /free tier|buy ai gateway credit|insufficient_funds|no_providers_available/i.test(
+      errText
+    );
+  }
+  return false;
+}
+
+function parseRetryAfterMs(errText: string, fallbackMs: number) {
+  const m = errText.match(/retry after\s+(\d+)\s*s/i);
+  if (m) return Math.min(90_000, (Number(m[1]) + 1) * 1000);
+  return fallbackMs;
+}
+
+export async function generatePropertyText(
+  ctx: PropertyContext,
+  opts: { currentText?: string; previousSuggestion?: string; notes?: string } = {}
+): Promise<string> {
+  const prompt = buildPrompt(ctx, {
+    currentText: opts.currentText,
+    previousSuggestion: opts.previousSuggestion,
+    notes: opts.notes,
+  });
+  return callLlm(prompt);
 }
 
 async function callLlm(prompt: string): Promise<string> {
@@ -181,8 +214,9 @@ async function callLlm(prompt: string): Promise<string> {
   ];
 
   let lastError = "";
-  for (let i = 0; i < models.length; i++) {
-    const model = models[i];
+  const maxRounds = models.length * 2;
+  for (let attempt = 0; attempt < maxRounds; attempt++) {
+    const model = models[attempt % models.length];
     const res = await fetch(`${base}/chat/completions`, {
       method: "POST",
       headers: {
@@ -201,8 +235,12 @@ async function callLlm(prompt: string): Promise<string> {
     if (!res.ok) {
       const errText = await res.text().catch(() => "");
       lastError = `AI request failed (${res.status})${errText ? `: ${errText.slice(0, 200)}` : ""}`;
-      if (i < models.length - 1 && isFreeTierBlocked(res.status, errText)) {
-        console.warn(`[rewritePropertyText] ${model} unavailable; trying ${models[i + 1]}`);
+      if (isRetryableModelError(res.status, errText) && attempt < maxRounds - 1) {
+        const waitMs = parseRetryAfterMs(errText, 2500 + attempt * 500);
+        console.warn(
+          `[rewritePropertyText] ${model} ${res.status}; trying next model after ${waitMs}ms`
+        );
+        await new Promise((r) => setTimeout(r, waitMs));
         continue;
       }
       throw new Error(lastError);
@@ -240,8 +278,7 @@ export async function handleRewritePropertyText(req: any, res: any, body: any = 
   const notes = trimStr(body?.notes, 1000);
 
   try {
-    const prompt = buildPrompt(ctx, { currentText, previousSuggestion, notes });
-    const text = await callLlm(prompt);
+    const text = await generatePropertyText(ctx, { currentText, previousSuggestion, notes });
     return json(res, 200, { ok: true, text });
   } catch (e: any) {
     console.error("[rewritePropertyText]", e?.message || e);

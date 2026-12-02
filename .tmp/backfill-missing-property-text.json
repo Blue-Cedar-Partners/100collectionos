@@ -1,0 +1,237 @@
+{
+  "total": 23,
+  "ok": 23,
+  "failed": 0,
+  "results": [
+    {
+      "id": "base44:6aa1a603f362795b4095289f",
+      "name": "Trails End Lodge",
+      "partner_name": "SVR Properties",
+      "destination": "Suches & Blairsville",
+      "url": "/destinations/suches-and-blairsville/trails-end-lodge",
+      "ok": true,
+      "words": 221,
+      "preview": "Nestled between the serene landscapes of Suches and Blairsville, Trails End Lodge offers a warm retreat in the heart of nature. This expansive lodge is designed to embody the spiri"
+    },
+    {
+      "id": "base44:69d3e0b4d85fed091954abc7",
+      "name": "Portside Paradise",
+      "partner_name": "SeaBreeze Vacations",
+      "destination": "Anna Maria Island & Sarasota",
+      "url": "https://www.seabreezevacation.com/vacation-rental/Portside-Paradise/",
+      "ok": true,
+      "words": 203,
+      "preview": "Portside Paradise is a stunning retreat nestled on the beautiful shores of Anna Maria Island, offering guests an idyllic escape infused with coastal charm. This exquisite home serv"
+    },
+    {
+      "id": "base44:69d3def3083f21918d2ebcdd",
+      "name": "Belmont Towers 603",
+      "partner_name": "Seaside Vacations & Sales",
+      "destination": "Ocean City",
+      "url": "https://www.seasidevacations.rentals/rentals/belmont-towers-603",
+      "ok": true,
+      "words": 195,
+      "preview": "Belmont Towers 603 is a splendid retreat nestled in the heart of Ocean City, Maryland, just steps away from the sun-kissed shores. With its prime location at 5 Caroline Street, thi"
+    },
+    {
+      "id": "base44:69d3dc241ea49d48ce3ff520",
+      "name": "Blue Ridge Lakeside Chateau",
+      "partner_name": "Southern Comfort Cabin Rentals",
+      "destination": "Blue Ridge",
+      "url": "https://www.southerncomfortcabinrentals.com/vrp/unit/Blue_Ridge_Lakeside_Chateau-43-15",
+      "ok": true,
+      "words": 245,
+      "preview": "Nestled in the serene landscape of Blue Ridge, the Blue Ridge Lakeside Chateau embodies the quintessential retreat for larger gatherings and family getaways. This expansive propert"
+    },
+    {
+      "id": "base44:6a428206ff37a6f01156765a",
+      "name": "Iron Tree Lodge",
+      "partner_name": "Southern Comfort Cabin Rentals",
+      "destination": "Blue Ridge",
+      "url": "https://www.southerncomfortcabinrentals.com/rentals/iron-tree-lodge",
+      "ok": true,
+      "words": 228,
+      "preview": "Nestled in the scenic mountains of Blue Ridge, Georgia, Iron Tree Lodge offers a serene retreat where nature’s beauty meets spacious comfort. Situated at 248 Weaver Creek Overlook,"
+    },
+    {
+      "id": "base44:69d3dfcfdaa8173d7402b2a1",
+      "name": "Hoos Homestead",
+      "partner_name": "Stay Charlottesville",
+      "destination": "Charlottesville",
+      "url": "https://www.staycharlottesville.com/property/hoos-homestead",
+      "ok": true,
+      "words": 210,
+      "preview": "Nestled in the heart of Charlottesville, Hoos Homestead offers a serene retreat surrounded by picturesque landscapes and rich history. This exquisite property is designed to provid"
+    },
+    {
+      "id": "base44:69d3e0b90baa46419a94eca2",
+      "name": "1129 - 2 BR - Spruce Peak",
+      "partner_name": "Stowe Resort Homes",
+      "destination": "Stowe",
+      "url": "https://stoweresorthomes.com/property/1129-2-br-spruce-peak/",
+      "ok": true,
+      "words": 217,
+      "preview": "Nestled in the picturesque landscape of Stowe, 1129 - 2 BR - Spruce Peak offers a serene retreat that beautifully captures the charm of this enchanting mountain town. Surrounded by"
+    },
+    {
+      "id": "base44:69d3e0b9ef5c9edf6a4c04b2",
+      "name": "1517 Spruce Peak",
+      "partner_name": "Stowe Resort Homes",
+      "destination": "Stowe",
+      "url": "https://stoweresorthomes.com/property/1517-spruce-peak/",
+      "ok": true,
+      "words": 194,
+      "preview": "Nestled in the heart of Stowe, 1517 Spruce Peak offers a serene retreat that beautifully combines comfort with the breathtaking surroundings of Vermont's iconic mountains. This lux"
+    },
+    {
+      "id": "base44:69d3e0ba3cb5835997f45d04",
+      "name": "370 / 372 Adjoining Studios at Spruce Peak",
+      "partner_name": "Stowe Resort Homes",
+      "destination": "Stowe",
+      "url": "https://stoweresorthomes.com/property/370-372-adjoining-studios-spruce-peak/",
+      "ok": true,
+      "words": 217,
+      "preview": "Nestled in the picturesque landscape of Stowe, 370/372 Adjoining Studios at Spruce Peak offer a harmonious blend of comfort and style, perfect for a memorable getaway. Surrounded b"
+    },
+    {
+      "id": "base44:69d3e0b93b8c7ccc71e8883f",
+      "name": "Casual Elegance at Topnotch",
+      "partner_name": "Stowe Resort Homes",
+      "destination": "Stowe",
+      "url": "https://stoweresorthomes.com/property/casual-elegance-at-topnotch/",
+      "ok": true,
+      "words": 237,
+      "preview": "Casual Elegance at Topnotch is a charming retreat nestled in the heart of Stowe, Vermont. This beautifully designed home exudes a warm and inviting atmosphere, perfectly embodying "
+    },
+    {
+      "id": "base44:69d3e0bb0117ea30c01d1bcf",
+      "name": "Steps Away 3BR @ Spruce Peak",
+      "partner_name": "Stowe Resort Homes",
+      "destination": "Stowe",
+      "url": "https://stoweresorthomes.com/property/steps-away-lux-3-br/",
+      "ok": true,
+      "words": 220,
+      "preview": "Nestled in the picturesque community of Spruce Peak, Steps Away 3BR offers a serene escape with breathtaking views of the surrounding mountains. This inviting retreat is perfectly "
+    },
+    {
+      "id": "base44:69d3df746696560765c5f31e",
+      "name": "Akahai at Poipu Beach",
+      "partner_name": "The Parrish Collection Kauai",
+      "destination": "Kauai",
+      "url": "https://www.parrishkauai.com/vrp/unit/Akahai_at_Poipu_Beach-258-15",
+      "ok": true,
+      "words": 255,
+      "preview": "Nestled in the enchanting surroundings of Koloa, Akahai at Poipu Beach invites guests to experience the serene beauty of Kauai. This luxurious retreat offers a harmonious blend of "
+    },
+    {
+      "id": "base44:69d3df74b545dc324d165139",
+      "name": "Hale Makai",
+      "partner_name": "The Parrish Collection Kauai",
+      "destination": "Kauai",
+      "url": "https://www.parrishkauai.com/vrp/unit/Hale_Makai-248-15",
+      "ok": true,
+      "words": 205,
+      "preview": "Nestled on the lush island of Kauai, Hale Makai offers an intimate retreat designed for those seeking a serene escape. With its tranquil setting and thoughtful design, this one-bed"
+    },
+    {
+      "id": "base44:69d3df75cea296e1b9db0ed2",
+      "name": "Hale Maluhia Estate",
+      "partner_name": "The Parrish Collection Kauai",
+      "destination": "Kauai",
+      "url": "https://www.parrishkauai.com/vrp/unit/Hale_Maluhia_Estate_at_Poipu-290-15",
+      "ok": true,
+      "words": 187,
+      "preview": "Nestled in the heart of Koloa, the Hale Maluhia Estate is a serene escape that embodies the spirit of Hawaiian living. Surrounded by lush tropical landscapes and just a short dista"
+    },
+    {
+      "id": "base44:69d3df74c5e4a389b15282b8",
+      "name": "Kauai Kai",
+      "partner_name": "The Parrish Collection Kauai",
+      "destination": "Kauai",
+      "url": "https://www.parrishkauai.com/vrp/unit/Kauai_Kai-293-15",
+      "ok": true,
+      "words": 209,
+      "preview": "Kauai Kai is a serene haven nestled in the charming town of Koloa on the beautiful island of Kauai, Hawaii. This exquisite property captures the essence of island living, surrounde"
+    },
+    {
+      "id": "base44:69d3dda5124f0b7149146dc9",
+      "name": "Alpenzauber Lodge",
+      "partner_name": "Triumph Mountain Properties",
+      "destination": "Vail Valley",
+      "url": "/destinations/vail-valley/alpenzauber-lodge",
+      "ok": true,
+      "words": 215,
+      "preview": "Nestled in the picturesque Vail Valley, Alpenzauber Lodge is a quintessential alpine retreat that harmoniously blends rustic charm with modern luxury. Surrounded by breathtaking mo"
+    },
+    {
+      "id": "base44:69d3dda39f788bf9f5fa6ead",
+      "name": "Bergrose Lodge",
+      "partner_name": "Triumph Mountain Properties",
+      "destination": "Vail Valley",
+      "url": "/destinations/vail-valley/bergrose-lodge",
+      "ok": true,
+      "words": 235,
+      "preview": "Nestled in the picturesque Vail Valley, Bergrose Lodge offers an enchanting retreat that perfectly embodies the spirit of mountain living. Located at 728 West Lionshead Circle, thi"
+    },
+    {
+      "id": "base44:69d3dda33d2cf8270b68150b",
+      "name": "Chalet Ursa",
+      "partner_name": "Triumph Mountain Properties",
+      "destination": "Vail Valley",
+      "url": "/destinations/vail-valley/chalet-ursa",
+      "ok": true,
+      "words": 212,
+      "preview": "Chalet Ursa, nestled in the breathtaking Vail Valley, offers a serene escape where luxury meets nature. Surrounded by stunning mountain vistas, this exquisite retreat captures the "
+    },
+    {
+      "id": "base44:69d3dda58f8d1fe12c11605b",
+      "name": "Icegrass Chalet",
+      "partner_name": "Triumph Mountain Properties",
+      "destination": "Vail Valley",
+      "url": "/destinations/vail-valley/icegrass-chalet",
+      "ok": true,
+      "words": 203,
+      "preview": "Nestled in the picturesque Vail Valley, Icegrass Chalet offers a serene escape that perfectly embodies the spirit of Colorado. This stunning retreat, located at 597 Sawatch Drive i"
+    },
+    {
+      "id": "base44:69d3dda3fdccb112447ccabe",
+      "name": "Navigator Lodge",
+      "partner_name": "Triumph Mountain Properties",
+      "destination": "Vail Valley",
+      "url": "/destinations/vail-valley/navigator-lodge",
+      "ok": true,
+      "words": 231,
+      "preview": "Nestled in the serene Vail Valley, Navigator Lodge offers a luxurious retreat that seamlessly blends the beauty of nature with modern sophistication. Located at 204 Elk Track Road "
+    },
+    {
+      "id": "base44:69d3dda2e1ed8271970257a1",
+      "name": "Opus",
+      "partner_name": "Triumph Mountain Properties",
+      "destination": "Vail Valley",
+      "url": "/destinations/vail-valley/opus",
+      "ok": true,
+      "words": 214,
+      "preview": "Nestled in the breathtaking Vail Valley, Opus is a luxurious retreat that harmoniously blends modern elegance with the stunning natural beauty of its surroundings. This grand resid"
+    },
+    {
+      "id": "base44:69d3dda69f788bf9f5fa6eae",
+      "name": "Paragon",
+      "partner_name": "Triumph Mountain Properties",
+      "destination": "Vail Valley",
+      "url": "/destinations/vail-valley/paragon",
+      "ok": true,
+      "words": 235,
+      "preview": "Nestled in the heart of Vail Valley at 833 Strawberry Park Road, Paragon offers an exceptional mountain retreat in Avon, Colorado. This expansive residence combines the natural bea"
+    },
+    {
+      "id": "base44:69d3dda2911417304d29be6a",
+      "name": "Piste Chalet",
+      "partner_name": "Triumph Mountain Properties",
+      "destination": "Vail Valley",
+      "url": "/destinations/vail-valley/piste-chalet",
+      "ok": true,
+      "words": 209,
+      "preview": "Nestled in the heart of Vail Valley, Piste Chalet exudes a blend of alpine charm and modern luxury. This exquisite home is perfectly situated at 434 South Frontage Road East, offer"
+    }
+  ]
+}

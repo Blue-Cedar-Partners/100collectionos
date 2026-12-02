@@ -94,13 +94,67 @@ export default function Properties() {
   }), [sbProperties, b44ByMatchKey]);
   propertiesRef.current = properties;
 
-  const isActiveProperty = (property) => !property.archived_at && property.status === "active";
-
   const { data: partners = [] } = useQuery({
     queryKey: ["base44-partners"],
     queryFn: () => base44.entities.Partner.list('-created_date', 500),
     staleTime: 5 * 60 * 1000,
   });
+
+  const normalizePartnerKey = React.useCallback((value) => (
+    String(value || "")
+      .toLowerCase()
+      .replace(/[\u00a0]/g, " ")
+      .replace(/[\u2018\u2019']/g, "")
+      .replace(/[^a-z0-9]+/g, "")
+      .trim()
+  ), []);
+
+  const inactivePartnerIds = React.useMemo(() => {
+    const ids = new Set();
+    for (const partner of partners) {
+      if (String(partner.status || "").toLowerCase() !== "inactive") continue;
+      if (partner.id) ids.add(String(partner.id));
+      if (partner.portal_user_id) ids.add(String(partner.portal_user_id));
+    }
+    return ids;
+  }, [partners]);
+
+  const inactivePartnerKeys = React.useMemo(() => {
+    const keys = new Set();
+    for (const partner of partners) {
+      if (String(partner.status || "").toLowerCase() !== "inactive") continue;
+      for (const raw of [partner.partner_name, partner.company_name, partner.name]) {
+        const key = normalizePartnerKey(raw);
+        if (key) keys.add(key);
+      }
+    }
+    return keys;
+  }, [partners, normalizePartnerKey]);
+
+  const isInactivePartnerProperty = React.useCallback((property) => {
+    if (property?.partner_id && inactivePartnerIds.has(String(property.partner_id))) return true;
+    const key = normalizePartnerKey(property?.partner_name);
+    if (!key || inactivePartnerKeys.size === 0) return false;
+    if (inactivePartnerKeys.has(key)) return true;
+    for (const inactiveKey of inactivePartnerKeys) {
+      if (key === inactiveKey) return true;
+      if (key.startsWith(inactiveKey) || inactiveKey.startsWith(key)) return true;
+    }
+    return false;
+  }, [inactivePartnerIds, inactivePartnerKeys, normalizePartnerKey]);
+
+  // Archived tab includes true archives plus listings from inactive partners.
+  const isEffectivelyArchived = React.useCallback(
+    (property) => !!property?.archived_at || isInactivePartnerProperty(property),
+    [isInactivePartnerProperty]
+  );
+
+  const isActiveProperty = React.useCallback(
+    (property) =>
+      !isEffectivelyArchived(property) &&
+      String(property.status || "").toLowerCase() === "active",
+    [isEffectivelyArchived]
+  );
 
   const createMutation = useMutation({
     mutationFn: (data) => base44.functions.invoke("supabaseProperties", { action: "create", data }),
@@ -197,11 +251,12 @@ export default function Properties() {
   const filtered = React.useMemo(() => {
     const searchTokens = searchQuery.split(/\s+/).filter(Boolean);
     const isSearching = searchTokens.length > 0;
+    // Active/Draft exclude inactive-partner listings; those live under Archived.
     const tabBase = tab === "archived"
-      ? properties.filter((p) => p.archived_at)
+      ? properties.filter((p) => isEffectivelyArchived(p))
       : tab === "check-link"
-        ? properties.filter((p) => !p.archived_at && p.status === "active" && String(p.last_page_check_status) === "404")
-        : properties.filter((p) => !p.archived_at);
+        ? properties.filter((p) => isActiveProperty(p) && String(p.last_page_check_status) === "404")
+        : properties.filter((p) => !isEffectivelyArchived(p));
 
     return tabBase
       .filter((p) => {
@@ -219,9 +274,12 @@ export default function Properties() {
         const matchesSearch =
           !isSearching || searchTokens.every((token) => haystack.includes(token));
         const matchesTab =
-          tab === "archived" || tab === "check-link" || isSearching
+          tab === "archived" || tab === "check-link"
             ? true
-            : String(p.status || "").toLowerCase() === tab;
+            : isSearching
+              // Search Active/Draft across both live statuses, still only active partners.
+              ? ["active", "draft"].includes(String(p.status || "").toLowerCase())
+              : String(p.status || "").toLowerCase() === tab;
         const matchesPartner =
           filters.partnerId === "all" ||
           String(p.partner_id || "") === String(filters.partnerId) ||
@@ -268,6 +326,8 @@ export default function Properties() {
     filters.onboardingStatus,
     filters.photoStatus,
     filters.minBedrooms,
+    isEffectivelyArchived,
+    isActiveProperty,
   ]);
 
   // Selection helpers
@@ -317,9 +377,11 @@ export default function Properties() {
   };
 
   const selectedAllArchived = selectedProperties.length > 0 && selectedProperties.every(p => p.archived_at);
-  const activeCount = properties.filter(p => !p.archived_at && p.status === 'active').length;
-  const draftCount = properties.filter(p => !p.archived_at && p.status === 'draft').length;
-  const archivedCount = properties.filter(p => p.archived_at).length;
+  const activeCount = properties.filter((p) => isActiveProperty(p)).length;
+  const draftCount = properties.filter(
+    (p) => !isEffectivelyArchived(p) && String(p.status || "").toLowerCase() === "draft"
+  ).length;
+  const archivedCount = properties.filter((p) => isEffectivelyArchived(p)).length;
   const brokenLinkCount = properties.filter(isBrokenLink).length;
   const tabLabel = tab === "check-link" ? "Check Link" : tab.charAt(0).toUpperCase() + tab.slice(1);
 
@@ -437,7 +499,7 @@ export default function Properties() {
             <div
               key={p.list_key || p.supabase_property_id || p.id}
               onClick={() => navigate(createPageUrl("PropertyDetail") + `?id=${p.id}`)}
-              className={`bg-white rounded-xl border border-gray-100 p-5 hover:shadow-md transition-all duration-300 cursor-pointer group relative ${p.archived_at ? "opacity-60" : ""}`}
+              className={`bg-white rounded-xl border border-gray-100 p-5 hover:shadow-md transition-all duration-300 cursor-pointer group relative ${isEffectivelyArchived(p) ? "opacity-60" : ""}`}
             >
               <input
                 type="checkbox"
@@ -453,6 +515,11 @@ export default function Properties() {
                     {p.archived_at && (
                       <span className="inline-flex items-center gap-1 text-[10px] font-medium text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded-full">
                         <Archive className="w-2.5 h-2.5" /> Archived
+                      </span>
+                    )}
+                    {!p.archived_at && isInactivePartnerProperty(p) && (
+                      <span className="inline-flex items-center gap-1 text-[10px] font-medium text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded-full">
+                        Inactive partner
                       </span>
                     )}
                   </div>

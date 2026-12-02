@@ -371,7 +371,7 @@ export default function PropertyDetail() {
         status: baseProperty?.status || "draft",
         partner_name: baseProperty?.partner_name,
         partner_id: baseProperty?.partner_id,
-        portal_visible: baseProperty?.portal_visible ?? false,
+        portal_visible: true,
         onboarding_status: baseProperty?.onboarding_status || "not_started",
         photography_status: baseProperty?.photography_status || "not_started",
         launch_date: baseProperty?.launch_date,
@@ -403,9 +403,10 @@ export default function PropertyDetail() {
       return;
     }
     // Public destination pages key off `active`; keep it in sync when status changes.
+    // Active listings are always portal-visible — the old portal_visible toggle is unused.
     const updateData =
       field === "status"
-        ? { status: value, active: value === "active", ...(value !== "active" ? { portal_visible: false } : {}) }
+        ? { status: value, active: value === "active", ...(value === "active" ? { portal_visible: true } : {}) }
         : { [field]: value };
     const res = await base44.functions.invoke("supabaseProperties", {
       action: "update",
@@ -1154,15 +1155,6 @@ export default function PropertyDetail() {
         <div className="mt-4 pt-4 border-t border-gray-50 grid grid-cols-2 md:grid-cols-3 gap-y-4 gap-x-6">
           <EditableField label="Partner Name" value={property.partner_name} onSave={save("partner_name")} />
           <EditableField label="VRM URL" value={property.vrm_url} onSave={save("vrm_url")} />
-          <div>
-            <p className="text-xs text-gray-500 mb-0.5">Portal Visible</p>
-            <button
-              onClick={() => save("portal_visible")(!property.portal_visible)}
-              className={`text-xs font-medium px-2 py-0.5 rounded-full transition-colors ${property.portal_visible ? "bg-green-100 text-green-700" : "bg-gray-100 text-gray-500"}`}
-            >
-              {property.portal_visible ? "Yes" : "No"}
-            </button>
-          </div>
           <div className="col-span-2">
             <EditableField label="Excerpt" value={excerptValue} onSave={save("excerpt")} />
           </div>
