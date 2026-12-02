@@ -7,7 +7,7 @@ import PortalStatusBadge from "../../components/portal/PortalStatusBadge";
 import PropertyEditModal from "../../components/portal/PropertyEditModal";
 import PropertyContentEditor from "../../components/portal/PropertyContentEditor";
 import PropertyDetailsEditor from "../../components/portal/PropertyDetailsEditor";
-import PropertyAmenitiesEditor from "../../components/portal/PropertyAmenitiesEditor";
+import PropertyListingDetailsEditor from "../../components/portal/PropertyListingDetailsEditor";
 import OffboardingModal from "../../components/portal/OffboardingModal";
 import SupabaseImagesGallery from "@/components/properties/SupabaseImagesGallery";
 import { normalizeStorageUrl, imageUrlFromMetadata } from "@/lib/supabase";
@@ -15,7 +15,7 @@ import { useCurrentUser } from "@/lib/useCurrentUser";
 import { usePropertyImages } from "@/hooks/usePropertyImages";
 import { usePropertyAltTexts } from "@/hooks/usePropertyAltTexts";
 import {
-  ChevronLeft, MapPin, Bed, Bath, Users, ExternalLink, Pencil,
+  ChevronLeft, MapPin, ExternalLink, Pencil,
   AlertCircle, Home as HomeIcon, Tag, Settings,
 } from "lucide-react";
 
@@ -249,18 +249,9 @@ export default function PropertyDetail() {
   // --- Display values (handles both Supabase and Base44 field naming) ---
   const propertyName = val("property_name");
   const headline = val("headline");
-  const description = val("description", "text");
-  const shortSummary = val("short_summary", "excerpt");
   const propertyType = val("property_type", "house_type");
   const locationFull = val("location_full", "address");
   const market = val("market", "location_city");
-  const bedrooms = val("bedrooms");
-  const bathrooms = val("bathrooms");
-  const halfBathrooms = val("half_bathrooms");
-  const sleeps = val("sleeps");
-  const amenities = val("amenities");
-  const uniqueFeatures = val("unique_features", "unique_feature");
-  const why100 = val("why_100_collection", "why_onehundred");
   const bestFitGuest = val("best_fit_guest");
   const designStyle = val("design_style_notes");
   const tags = val("tags");
@@ -419,8 +410,9 @@ export default function PropertyDetail() {
           </div>
         )}
 
-        {/* Amenities — directly editable */}
-        <PropertyAmenitiesEditor
+        {/* Guest listing details — bedrooms + amenity categories from propdescription
+            (same fields the public property page renders) */}
+        <PropertyListingDetailsEditor
           property={property}
           basePropertyId={baseProperty?.id}
           supabaseRowId={supabaseProperty?.id}

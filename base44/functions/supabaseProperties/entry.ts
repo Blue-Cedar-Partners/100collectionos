@@ -54,6 +54,7 @@ function fromSupabase(row) {
     sleeps: row.sleeps ?? row.occupancy,
     property_type: row.house_type,
     partner_name: row.partner_name,
+    propdescription: row.propdescription,
     internal_notes: row.propdescription,
     address: row.address,
     status: row.active === true ? 'active' : (row.status === 'active' ? 'inactive' : (row.status || 'inactive')),

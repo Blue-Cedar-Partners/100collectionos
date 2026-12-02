@@ -29,6 +29,7 @@ function SleepingArrangementsEditor({ bedrooms, parsedNotes, onSave }) {
   const [items, setItems] = useState(
     bedrooms.map((br) => ({
       name: br.name || "",
+      beds: Array.isArray(br.beds) ? [...br.beds] : [],
       features: Array.isArray(br.features) ? [...br.features] : [],
     }))
   );
@@ -46,8 +47,16 @@ function SleepingArrangementsEditor({ bedrooms, parsedNotes, onSave }) {
     setItems((prev) => prev.map((b, idx) => (idx === i ? { ...b, features } : b)));
   };
 
+  const updateBeds = (i, text) => {
+    const beds = text
+      .split(",")
+      .map((b) => b.trim())
+      .filter(Boolean);
+    setItems((prev) => prev.map((b, idx) => (idx === i ? { ...b, beds } : b)));
+  };
+
   const addBedroom = () => {
-    setItems((prev) => [...prev, { name: "", features: [] }]);
+    setItems((prev) => [...prev, { name: "", beds: [], features: [] }]);
   };
 
   const removeBedroom = (i) => {
@@ -94,10 +103,16 @@ function SleepingArrangementsEditor({ bedrooms, parsedNotes, onSave }) {
               <Trash2 className="w-3.5 h-3.5" />
             </button>
           </div>
+          <input
+            value={(br.beds || []).join(", ")}
+            onChange={(e) => updateBeds(i, e.target.value)}
+            placeholder="Beds (e.g. King Bed, Queen Sofa)"
+            className="w-full text-xs text-gray-700 bg-white border border-gray-200 rounded px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-[#C9A96E]/40"
+          />
           <textarea
             value={br.features.join("\n")}
             onChange={(e) => updateFeatures(i, e.target.value)}
-            placeholder="One feature per line (e.g. King bed)"
+            placeholder="One feature per line"
             rows={Math.max(1, br.features.length || 1)}
             className="w-full text-xs text-gray-600 bg-white border border-gray-200 rounded px-2 py-1.5 resize-y focus:outline-none focus:ring-1 focus:ring-[#C9A96E]/40"
           />

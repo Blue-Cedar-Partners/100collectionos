@@ -167,6 +167,9 @@ function fromSupabase(row: any) {
     sleeps: source.sleeps ?? source.occupancy,
     property_type: source.house_type,
     partner_name: source.partner_name,
+    // Guest-facing listing JSON (bedrooms + amenity categories) — also aliased as
+    // internal_notes for older admin PropertyDetail parsing.
+    propdescription: source.propdescription,
     internal_notes: source.propdescription,
     address: source.address,
     // Prefer explicit status column; only fall back to the active boolean.

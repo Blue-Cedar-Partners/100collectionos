@@ -757,19 +757,24 @@ export default function PropertyDetail() {
     || firstMetadataImage
     || normalizeStorageUrl(property.property_image);
 
-  // Parse internal_notes if it's a JSON blob (scraped property data)
+  // Parse propdescription / internal_notes (object from Neon jsonb, or JSON string)
   let parsedNotes = null;
-  let plainNotes = property.internal_notes;
-  if (property.internal_notes) {
+  let plainNotes = property.propdescription ?? property.internal_notes;
+  if (plainNotes && typeof plainNotes === "object" && !Array.isArray(plainNotes)) {
+    parsedNotes = plainNotes;
+    plainNotes = null;
+  } else if (typeof plainNotes === "string" && plainNotes.trim()) {
     try {
-      const parsed = JSON.parse(property.internal_notes);
+      const parsed = JSON.parse(plainNotes);
       if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)) {
         parsedNotes = parsed;
         plainNotes = null;
       }
-    } catch (e) {
+    } catch {
       // not JSON, treat as plain text
     }
+  } else {
+    plainNotes = null;
   }
 
   const scrapedBedrooms = parsedNotes?.sleepingArrangements?.total?.bedrooms;

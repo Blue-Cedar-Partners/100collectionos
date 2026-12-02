@@ -22,6 +22,7 @@ export async function handleUpdatePropertyContent(req: any, res: any, body: any 
     unique_features,
     amenities,
     filtered_amenities,
+    propdescription,
     pet_policy_url,
     bedrooms,
     bathrooms,
@@ -38,6 +39,15 @@ export async function handleUpdatePropertyContent(req: any, res: any, body: any 
     latitude: latIn,
     longitude: lonIn,
   } = fields;
+
+  const normalizedPropDescription =
+    propdescription === undefined
+      ? undefined
+      : propdescription == null
+        ? null
+        : typeof propdescription === "string"
+          ? propdescription
+          : JSON.stringify(propdescription);
 
   const results: Record<string, boolean | string | null> = {
     cms: false,
@@ -94,6 +104,22 @@ export async function handleUpdatePropertyContent(req: any, res: any, body: any 
     if (filtered_amenities !== undefined) {
       patch.filtered_amenities = Array.isArray(filtered_amenities) ? filtered_amenities : [];
     }
+    if (normalizedPropDescription !== undefined) {
+      // Keep structured listing JSON on Base44 for admin parity.
+      patch.propdescription =
+        propdescription == null
+          ? null
+          : typeof propdescription === "string"
+            ? (() => {
+                try {
+                  return JSON.parse(propdescription);
+                } catch {
+                  return propdescription;
+                }
+              })()
+            : propdescription;
+      patch.internal_notes = normalizedPropDescription;
+    }
     if (pet_policy_url !== undefined) patch.pet_policy_url = pet_policy_url || null;
     if (bedrooms !== undefined) patch.bedrooms = bedrooms === "" ? null : Number(bedrooms);
     if (bathrooms !== undefined) patch.bathrooms = bathrooms === "" ? null : Number(bathrooms);
@@ -140,6 +166,9 @@ export async function handleUpdatePropertyContent(req: any, res: any, body: any 
     const arr = Array.isArray(filtered_amenities) ? filtered_amenities : [];
     sbClean.filtered_amenities = JSON.stringify(arr);
     if (arr.includes("pet_friendly")) sbClean.pet_friendly = "true";
+  }
+  if (normalizedPropDescription !== undefined) {
+    sbClean.propdescription = normalizedPropDescription;
   }
   if (pet_policy_url !== undefined) sbClean.pet_policy_url = pet_policy_url || null;
   // bedrooms / bathrooms / occupancy are text columns on propertiesbase44
@@ -281,6 +310,9 @@ export async function handleUpdatePropertyContent(req: any, res: any, body: any 
       Array.isArray(filtered_amenities) ? filtered_amenities : []
     );
   }
+  if (normalizedPropDescription !== undefined) {
+    cmsPatch.propdescription = normalizedPropDescription;
+  }
   if (pet_policy_url !== undefined) cmsPatch.pet_policy_url = pet_policy_url || null;
   if (bedrooms !== undefined) {
     cmsPatch.bedrooms = bedrooms === "" || bedrooms == null ? null : String(bedrooms);
@@ -321,7 +353,7 @@ export async function handleUpdatePropertyContent(req: any, res: any, body: any 
 
   if (Object.keys(cmsPatch).length > 2) {
     const cmsKeys = Object.keys(cmsPatch);
-    const jsonCols = new Set(["amenities", "filtered_amenities"]);
+    const jsonCols = new Set(["amenities", "filtered_amenities", "propdescription"]);
     const setClauses = cmsKeys
       .map((k, i) =>
         jsonCols.has(k) ? `${quoteIdentSafe(k)} = $${i + 2}::jsonb` : `${quoteIdentSafe(k)} = $${i + 2}`
@@ -365,7 +397,12 @@ export async function handleUpdatePropertyContent(req: any, res: any, body: any 
   });
 }
 
-const JSONB_SB_FIELDS = new Set(["categories", "prop_categories", "filtered_amenities"]);
+const JSONB_SB_FIELDS = new Set([
+  "categories",
+  "prop_categories",
+  "filtered_amenities",
+  "propdescription",
+]);
 
 function quoteIdentSafe(name: string) {
   if (!/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(name)) {
