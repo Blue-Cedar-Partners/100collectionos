@@ -379,6 +379,35 @@ export async function syncPropertyRecordToCms(
   );
 
   if (existing[0]?.id) {
+    let targetId = String(existing[0].id);
+    // Canonical CMS id is base44:{id}. If we matched a supabase:* twin but have a
+    // Base44 id, rekey onto the canonical row and drop the old twin.
+    if (cmsId && targetId !== cmsId && cmsId.startsWith("base44:")) {
+      const { rows: canon } = await pool.query(
+        `SELECT id FROM cms.properties WHERE id = $1 LIMIT 1`,
+        [cmsId]
+      );
+      if (canon[0]?.id) {
+        // Canonical already exists — update it, then delete the matched twin.
+        targetId = cmsId;
+        if (targetId !== existing[0].id) {
+          await pool.query(`DELETE FROM cms.properties WHERE id = $1`, [existing[0].id]);
+        }
+      } else {
+        await pool.query(
+          `UPDATE cms.properties
+           SET id = $2,
+               base44_property_id = COALESCE($3, base44_property_id),
+               source = 'base44',
+               updated_at = now(),
+               synced_at = now()
+           WHERE id = $1`,
+          [targetId, cmsId, base44Id || null]
+        );
+        targetId = cmsId;
+      }
+    }
+
     const keys = Object.keys(patch);
     const sets = keys
       .map((k, i) =>
@@ -387,31 +416,23 @@ export async function syncPropertyRecordToCms(
       .join(", ");
     const { rowCount } = await pool.query(
       `UPDATE cms.properties SET ${sets} WHERE id = $1`,
-      [existing[0].id, ...keys.map((k) => toSqlValue(k, patch[k]))]
+      [targetId, ...keys.map((k) => toSqlValue(k, patch[k]))]
     );
 
-    // Keep twin CMS rows (base44:* / supabase:*) on the same custom alt array.
-    if (patch.photo_alt_texts !== undefined) {
+    // Drop any leftover twin rows for the same listing identity.
+    if (base44Id || supabaseId || listingUrl) {
       await pool.query(
-        `UPDATE cms.properties
-         SET photo_alt_texts = $1::jsonb
-         WHERE id <> $2
+        `DELETE FROM cms.properties
+         WHERE id <> $1
            AND (
-             ($3::text IS NOT NULL AND (id = 'base44:' || $3 OR base44_property_id = $3))
-             OR ($4::text IS NOT NULL AND (id = 'supabase:' || $4 OR supabase_property_id = $4))
-             OR ($5::text IS NOT NULL AND (listing_url = $5 OR vrm_url = $5 OR url = $5))
+             ($2::text IS NOT NULL AND (id = 'base44:' || $2 OR base44_property_id = $2))
+             OR ($3::text IS NOT NULL AND (id = 'supabase:' || $3 OR supabase_property_id = $3))
            )`,
-        [
-          JSON.stringify(patch.photo_alt_texts),
-          existing[0].id,
-          base44Id || null,
-          supabaseId || null,
-          listingUrl || null,
-        ]
+        [targetId, base44Id || null, supabaseId || null]
       );
     }
 
-    return { ok: true as const, id: existing[0].id, updated: rowCount || 0, created: false };
+    return { ok: true as const, id: targetId, updated: rowCount || 0, created: false };
   }
 
   if (!cmsId) return { ok: false as const, reason: "no_cms_id" };

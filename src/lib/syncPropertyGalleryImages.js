@@ -193,16 +193,12 @@ export async function syncPropertyGalleryImages({
     }
   }
 
-  // 3) Neon cms.properties — source of truth for the live site. Always attempt.
+  // 3) Neon cms.properties — one canonical row (prefer base44:{id}).
   const cmsIds = [
     propertyId ? `base44:${propertyId}` : null,
-    sbId ? `supabase:${sbId}` : null,
-    // Also try legacy/stale ids so twin rows stay aligned.
-    supabasePropertyId && String(supabasePropertyId) !== String(sbId)
-      ? `supabase:${supabasePropertyId}`
-      : null,
-    sbId || null,
     propertyId || null,
+    sbId || null,
+    supabasePropertyId || null,
   ].filter(Boolean);
   const galleryPatch = {
     images: urls,
@@ -211,18 +207,20 @@ export async function syncPropertyGalleryImages({
     property_image: urls[0] || null,
     photo_count: String(urls.length),
   };
-  const updatedCms = new Set();
+  let cmsSaved = false;
   for (const cmsId of cmsIds) {
-    if (updatedCms.has(cmsId)) continue;
     try {
       const res = await cms.update("properties", cmsId, galleryPatch);
-      if (!res?.error) updatedCms.add(cmsId);
-      else console.warn("[syncPropertyGalleryImages] cms update error", cmsId, res.error);
+      if (!res?.error) {
+        cmsSaved = true;
+        break;
+      }
+      console.warn("[syncPropertyGalleryImages] cms update error", cmsId, res.error);
     } catch (e) {
       console.warn("[syncPropertyGalleryImages] cms gallery sync failed", cmsId, e?.message || e);
     }
   }
-  if (updatedCms.size === 0) {
+  if (!cmsSaved) {
     throw new Error("Gallery order could not be saved to Neon cms.properties");
   }
 

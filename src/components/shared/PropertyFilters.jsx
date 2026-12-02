@@ -33,14 +33,21 @@ export default function PropertyFilters({
   const [showAdvanced, setShowAdvanced] = useState(false);
 
   const patch = (overrides) => {
-    onChange?.({ ...filters, ...overrides });
+    // Prefer functional updates so rapid search keystrokes never apply against a stale snapshot.
+    onChange?.((prev) => {
+      const base =
+        prev && typeof prev === "object" && !Array.isArray(prev)
+          ? { ...EMPTY_FILTERS, ...prev }
+          : { ...filters };
+      return { ...base, ...overrides };
+    });
   };
+
+  const reset = () => onChange?.({ ...EMPTY_FILTERS });
 
   const activeCount =
     [filters.status, filters.partnerId, filters.propertyType, filters.onboardingStatus, filters.photoStatus, filters.minBedrooms]
       .filter((v) => v !== "all").length + (filters.search ? 1 : 0);
-
-  const reset = () => onChange?.({ ...EMPTY_FILTERS });
 
   return (
     <div className="space-y-3">

@@ -64,11 +64,26 @@ export default function Properties() {
       (sb.vrm_url && b44ByMatchKey.get(`url:${sb.vrm_url}`)) ||
       (sb.listing_url && b44ByMatchKey.get(`url:${sb.listing_url}`)) ||
       null;
+    const displayName =
+      match?.property_name ||
+      sb.property_name ||
+      sb.name ||
+      match?.name ||
+      "";
     return {
       ...sb,
+      // Keep a stable unique list key from propertiesbase44; navigate with Base44 id when linked.
+      list_key: String(sb.id ?? sb.row_id ?? displayName),
       id: match?.id || sb.id,
       b44_id: match?.id || null,
       b44_created_date: match?.created_date || null,
+      created_date: sb.created_at || sb.created_date || null,
+      name: displayName,
+      property_name: displayName,
+      market: sb.market || sb.destination || match?.market || match?.destination || null,
+      destination: sb.destination || sb.market || match?.destination || match?.market || null,
+      sleeps: sb.sleeps || sb.occupancy || match?.sleeps || null,
+      property_type: sb.property_type || sb.house_type || match?.property_type || null,
       // Base44 Property status is authoritative (admin-managed in PropertyDetail);
       // fall back to the Supabase-derived status only when no Base44 entity is linked.
       status: match?.status || sb.status,
@@ -175,16 +190,17 @@ export default function Properties() {
   // Tab-based grouping: Active (default) / Draft (most recent) / Archived / Check Link
   const isBrokenLink = (property) => isActiveProperty(property) && String(property.last_page_check_status) === "404";
   const searchQuery = String(filters.search || "").trim().toLowerCase();
-  const searchTokens = searchQuery.split(/\s+/).filter(Boolean);
   // While searching, look across Active + Draft so status mismatches (e.g. Base44
   // active / propertiesbase44 draft) don't hide an exact name match.
-  const searching = searchTokens.length > 0;
+  const searching = searchQuery.length > 0;
 
   const filtered = React.useMemo(() => {
+    const searchTokens = searchQuery.split(/\s+/).filter(Boolean);
+    const isSearching = searchTokens.length > 0;
     const tabBase = tab === "archived"
       ? properties.filter((p) => p.archived_at)
       : tab === "check-link"
-        ? properties.filter(isBrokenLink)
+        ? properties.filter((p) => !p.archived_at && p.status === "active" && String(p.last_page_check_status) === "404")
         : properties.filter((p) => !p.archived_at);
 
     return tabBase
@@ -201,17 +217,19 @@ export default function Properties() {
           .map((v) => String(v || "").toLowerCase())
           .join(" ");
         const matchesSearch =
-          !searching || searchTokens.every((token) => haystack.includes(token));
+          !isSearching || searchTokens.every((token) => haystack.includes(token));
         const matchesTab =
-          tab === "archived" || tab === "check-link" || searching
+          tab === "archived" || tab === "check-link" || isSearching
             ? true
             : String(p.status || "").toLowerCase() === tab;
         const matchesPartner =
           filters.partnerId === "all" ||
-          p.partner_id === filters.partnerId ||
+          String(p.partner_id || "") === String(filters.partnerId) ||
           (filters.partnerName !== "all" && p.partner_name === filters.partnerName);
         const matchesType =
-          filters.propertyType === "all" || p.property_type === filters.propertyType;
+          filters.propertyType === "all" ||
+          p.property_type === filters.propertyType ||
+          p.house_type === filters.propertyType;
         const matchesOnboarding =
           filters.onboardingStatus === "all" ||
           p.onboarding_status === filters.onboardingStatus;
@@ -240,7 +258,17 @@ export default function Properties() {
           );
         return sortDate(b) - sortDate(a);
       });
-  }, [properties, tab, searching, searchQuery, filters]);
+  }, [
+    properties,
+    tab,
+    searchQuery,
+    filters.partnerId,
+    filters.partnerName,
+    filters.propertyType,
+    filters.onboardingStatus,
+    filters.photoStatus,
+    filters.minBedrooms,
+  ]);
 
   // Selection helpers
   const toggleSelect = (id) => {
@@ -407,7 +435,7 @@ export default function Properties() {
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {filtered.map(p => (
             <div
-              key={p.id}
+              key={p.list_key || p.supabase_property_id || p.id}
               onClick={() => navigate(createPageUrl("PropertyDetail") + `?id=${p.id}`)}
               className={`bg-white rounded-xl border border-gray-100 p-5 hover:shadow-md transition-all duration-300 cursor-pointer group relative ${p.archived_at ? "opacity-60" : ""}`}
             >

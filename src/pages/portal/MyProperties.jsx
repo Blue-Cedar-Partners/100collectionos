@@ -83,9 +83,24 @@ export default function MyProperties() {
             .catch(() => [])
         )
       );
-      return results.flat()
-        .filter((p) => !p.archived_at)
-        .map((p) => ({
+      const flattened = results.flat().filter((p) => !p.archived_at);
+      // Prefer canonical base44:* CMS rows if any twin leftovers remain.
+      const byKey = new Map();
+      for (const p of flattened) {
+        const key = [
+          String(p.supabase_property_id || "").trim(),
+          String(p.partner_name || "").toLowerCase().replace(/[^a-z0-9]+/g, ""),
+          String(p.name || p.property_name || "").toLowerCase().replace(/[^a-z0-9]+/g, ""),
+        ].join("::");
+        const prev = byKey.get(key);
+        const prefer =
+          !prev ||
+          (String(p.id || "").startsWith("base44:") && !String(prev.id || "").startsWith("base44:")) ||
+          (String(p.status || "").toLowerCase() === "active" &&
+            String(prev.status || "").toLowerCase() !== "active");
+        if (prefer) byKey.set(key, p);
+      }
+      return [...byKey.values()].map((p) => ({
           ...p,
           // Compat aliases used by existing portal UI
           property_name: p.property_name || p.name,
