@@ -6,7 +6,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 import { createPageUrl } from "@/utils";
 import {
-  ArrowLeft, MapPin, Bed, Bath, Users as UsersIcon, ExternalLink, Link as LinkIcon, Check, X, Database, CheckCircle, AlertCircle, EyeOff, Archive, RotateCcw, Sparkles
+  ArrowLeft, MapPin, Bed, Bath, Users as UsersIcon, ExternalLink, Link as LinkIcon, Check, X, Database, CheckCircle, AlertCircle, Archive, RotateCcw, Sparkles
 } from "lucide-react";
 import { usePropertyAltTexts, buildAltTextMap, getGalleryAlt } from "@/hooks/usePropertyAltTexts";
 import { useToast } from "@/components/ui/use-toast";
@@ -880,11 +880,6 @@ export default function PropertyDetail() {
               onSave={save("property_name")}
               className="flex-1"
             />
-            {property.portal_visible === false && (
-              <span className="inline-flex items-center gap-1 text-[10px] font-medium text-gray-500 bg-gray-100 px-2 py-1 rounded-full whitespace-nowrap">
-                <EyeOff className="w-3 h-3" /> Hidden from portal
-              </span>
-            )}
             <EditableField
               value={property.status}
               onSave={save("status")}

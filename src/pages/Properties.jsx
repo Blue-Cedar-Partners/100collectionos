@@ -4,7 +4,7 @@ import { fetchAllProperties } from "@/lib/fetchAllProperties";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 import { createPageUrl } from "@/utils";
-import { Plus, Building2, MapPin, Bed, Bath, Users as UsersIcon, EyeOff, Archive, RotateCcw, Sparkles, Link2, ExternalLink, Loader2 } from "lucide-react";
+import { Plus, Building2, MapPin, Bed, Bath, Users as UsersIcon, Archive, RotateCcw, Sparkles, Link2, ExternalLink, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import StatusBadge from "../components/shared/StatusBadge";
 import EmptyState from "../components/shared/EmptyState";
@@ -174,6 +174,11 @@ export default function Properties() {
 
   // Tab-based grouping: Active (default) / Draft (most recent) / Archived / Check Link
   const isBrokenLink = (property) => isActiveProperty(property) && String(property.last_page_check_status) === "404";
+  const searchQuery = String(filters.search || "").trim().toLowerCase();
+  const searchTokens = searchQuery.split(/\s+/).filter(Boolean);
+  // While searching, look across Active + Draft so status mismatches (e.g. Base44
+  // active / propertiesbase44 draft) don't hide an exact name match.
+  const searching = searchTokens.length > 0;
   const tabBase = tab === "archived"
     ? properties.filter(p => p.archived_at)
     : tab === "check-link"
@@ -181,8 +186,6 @@ export default function Properties() {
       : properties.filter(p => !p.archived_at);
 
   const filtered = tabBase.filter(p => {
-    // Case-insensitive: "old", "Old", and "OLD" all match "Old Met 202".
-    const s = String(filters.search || "").trim().toLowerCase();
     const haystack = [
       p.property_name,
       p.name,
@@ -194,8 +197,11 @@ export default function Properties() {
     ]
       .map((v) => String(v || "").toLowerCase())
       .join(" ");
-    const matchesSearch = !s || haystack.includes(s);
-    const matchesTab = tab === "archived" || tab === "check-link" ? true : p.status === tab;
+    const matchesSearch = !searching || searchTokens.every((token) => haystack.includes(token));
+    const matchesTab =
+      tab === "archived" || tab === "check-link" || searching
+        ? true
+        : p.status === tab;
     const matchesPartner = filters.partnerId === "all" ||
       p.partner_id === filters.partnerId ||
       (filters.partnerName !== "all" && p.partner_name === filters.partnerName);
@@ -277,7 +283,9 @@ export default function Properties() {
           <p className="text-sm text-gray-500">
             {tab === "check-link"
               ? `${brokenLinkCount} ${brokenLinkCount === 1 ? "property has" : "properties have"} a 404 on the VRM link`
-              : `Showing ${filtered.length} ${tabLabel} ${filtered.length === 1 ? "property" : "properties"}`}
+              : searching
+                ? `Showing ${filtered.length} match${filtered.length === 1 ? "" : "es"} for “${filters.search.trim()}”`
+                : `Showing ${filtered.length} ${tabLabel} ${filtered.length === 1 ? "property" : "properties"}`}
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -392,11 +400,6 @@ export default function Properties() {
                     {p.archived_at && (
                       <span className="inline-flex items-center gap-1 text-[10px] font-medium text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded-full">
                         <Archive className="w-2.5 h-2.5" /> Archived
-                      </span>
-                    )}
-                    {p.portal_visible === false && !p.archived_at && (
-                      <span className="inline-flex items-center gap-1 text-[10px] font-medium text-gray-400 bg-gray-100 px-1.5 py-0.5 rounded-full">
-                        <EyeOff className="w-2.5 h-2.5" /> Hidden from portal
                       </span>
                     )}
                   </div>
