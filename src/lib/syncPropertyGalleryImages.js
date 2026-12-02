@@ -184,9 +184,16 @@ export async function syncPropertyGalleryImages({
       if (sbId) patch.supabase_property_id = String(sbId);
       await base44.entities.Property.update(propertyId, patch);
 
-      if (remappedAlts.some((a) => !String(a || "").trim()) && urls.length) {
+      // Custom per-image alts via vision (Base44 LLM / OpenAI). Replaces empty
+      // or template alts so newly pulled galleries don't keep generic copy.
+      if (urls.length) {
         base44.functions
-          .invoke("generatePropertyAltText", { property_id: propertyId, use_vision: false })
+          .invoke("generatePropertyAltText", {
+            property_id: propertyId,
+            use_vision: true,
+            replace_generic: true,
+            vision_limit: Math.max(48, urls.length),
+          })
           .catch((e) => console.warn("[syncPropertyGalleryImages] alt ensure failed", e?.message || e));
       }
     } catch (e) {

@@ -332,6 +332,20 @@ export default function AddPropertyWithAiModal({ open, onOpenChange, partners = 
         })
         .catch((err) => console.warn("[AddPropertyWithAi] neon propertiesbase44 mirror failed", err));
 
+      // Custom vision alt text for each pulled photo (async; does not block create).
+      if (gallery.length) {
+        void base44.functions
+          .invoke("generatePropertyAltText", {
+            property_id: created.id,
+            use_vision: true,
+            replace_generic: true,
+            vision_limit: Math.max(48, gallery.length),
+          })
+          .catch((err) =>
+            console.warn("[AddPropertyWithAi] vision alt generate failed", err?.message || err)
+          );
+      }
+
       toast({
         title: "Property created",
         description: scraped.property_name || "Added via AI scrape",

@@ -33,17 +33,33 @@ function contextualAlt(
   return variants[index % variants.length];
 }
 
+/** Template alts from contextualAlt / bulk backfill — not image-specific. */
+export function isGenericAlt(alt: string | null | undefined, propertyName = "") {
+  const text = String(alt || "").trim();
+  if (!text) return true;
+  if (/— photo \d+$/i.test(text)) return true;
+  if (/\(image \d+\)$/i.test(text)) return true;
+  if (/^Interior or exterior view of /i.test(text)) return true;
+  if (/curated property photography \d+$/i.test(text)) return true;
+  if (/^Photo \d+$/i.test(text)) return true;
+  const name = String(propertyName || "").trim();
+  if (name && new RegExp(`^${escapeRegExp(name)} - Photo \\d+$`, "i").test(text)) return true;
+  return false;
+}
+
+function escapeRegExp(value: string) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
 function needsAlt(existing: string | null | undefined) {
   return !String(existing || "").trim();
 }
 
-async function visionAltForUrl(imageUrl: string): Promise<string | null> {
+async function visionAltViaOpenAI(imageUrl: string): Promise<string | null> {
   const key = String(process.env.OPENAI_API_KEY || process.env.AI_GATEWAY_API_KEY || "").trim();
-  const base =
-    String(process.env.OPENAI_BASE_URL || process.env.AI_GATEWAY_BASE_URL || "https://api.openai.com/v1").replace(
-      /\/$/,
-      ""
-    );
+  const base = String(
+    process.env.OPENAI_BASE_URL || process.env.AI_GATEWAY_BASE_URL || "https://api.openai.com/v1"
+  ).replace(/\/$/, "");
   if (!key) return null;
 
   try {
@@ -69,7 +85,7 @@ async function visionAltForUrl(imageUrl: string): Promise<string | null> {
       }),
     });
     if (!res.ok) {
-      console.warn("[generatePropertyAltText] vision status", res.status);
+      console.warn("[generatePropertyAltText] openai vision status", res.status);
       return null;
     }
     const data = await res.json();
@@ -78,9 +94,56 @@ async function visionAltForUrl(imageUrl: string): Promise<string | null> {
       .trim();
     return text.slice(0, 200) || null;
   } catch (e: any) {
-    console.warn("[generatePropertyAltText] vision failed", e?.message || e);
+    console.warn("[generatePropertyAltText] openai vision failed", e?.message || e);
     return null;
   }
+}
+
+/** Base44 Core.InvokeLLM with file_urls — works with BASE44_ACCESS_TOKEN. */
+async function visionAltViaBase44(imageUrl: string): Promise<string | null> {
+  const appId = String(process.env.VITE_BASE44_APP_ID || process.env.BASE44_APP_ID || "").trim();
+  const token = String(process.env.BASE44_ACCESS_TOKEN || process.env.BASE44_SERVICE_TOKEN || "").trim();
+  if (!appId || !token) return null;
+
+  try {
+    const res = await fetch(
+      `https://base44.app/api/apps/${encodeURIComponent(appId)}/integration-endpoints/Core/InvokeLLM`,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+          "X-App-Id": appId,
+        },
+        signal: AbortSignal.timeout(60000),
+        body: JSON.stringify({
+          prompt: VISION_PROMPT,
+          file_urls: [imageUrl],
+          response_json_schema: {
+            type: "object",
+            properties: { alt_text: { type: "string" } },
+            required: ["alt_text"],
+          },
+        }),
+      }
+    );
+    if (!res.ok) {
+      console.warn("[generatePropertyAltText] base44 vision status", res.status);
+      return null;
+    }
+    const data = await res.json();
+    const text = String(data?.alt_text || data?.content || "")
+      .replace(/^["']|["']$/g, "")
+      .trim();
+    return text.slice(0, 200) || null;
+  } catch (e: any) {
+    console.warn("[generatePropertyAltText] base44 vision failed", e?.message || e);
+    return null;
+  }
+}
+
+async function visionAltForUrl(imageUrl: string): Promise<string | null> {
+  return (await visionAltViaOpenAI(imageUrl)) || (await visionAltViaBase44(imageUrl));
 }
 
 async function loadProperty(propertyId: string) {
@@ -98,11 +161,18 @@ async function loadProperty(propertyId: string) {
 
 /**
  * Ensure every photo_url has a non-empty alt text. Fills gaps with contextual
- * descriptions; optionally upgrades empty slots via vision when an API key is set.
+ * descriptions; optionally upgrades empty/generic slots via vision.
  */
 export async function ensurePropertyAltTexts(
   propertyId: string,
-  opts: { useVision?: boolean; visionLimit?: number } = {}
+  opts: {
+    useVision?: boolean;
+    visionLimit?: number;
+    /** Re-run vision even when an alt already exists (including custom). */
+    force?: boolean;
+    /** When using vision, also replace template/generic alts. */
+    replaceGeneric?: boolean;
+  } = {}
 ) {
   const row = await loadProperty(propertyId);
   if (!row) return { error: "Property not found", status: 404 as const };
@@ -129,18 +199,32 @@ export async function ensurePropertyAltTexts(
 
   let filled = 0;
   let visionUsed = 0;
-  const visionLimit = Math.max(0, Number(opts.visionLimit ?? 12) || 0);
   const useVision = !!opts.useVision;
+  const force = !!opts.force;
+  const replaceGeneric = opts.replaceGeneric !== false && useVision;
+  const visionLimit = Math.max(0, Number(opts.visionLimit ?? (useVision ? 48 : 12)) || 0);
 
   for (let i = 0; i < photoUrls.length; i++) {
-    if (!needsAlt(alts[i])) continue;
+    const current = alts[i];
+    const shouldFill =
+      force ||
+      needsAlt(current) ||
+      (replaceGeneric && isGenericAlt(current, meta.name));
+    if (!shouldFill) continue;
 
     let alt: string | null = null;
     if (useVision && visionUsed < visionLimit) {
       alt = await visionAltForUrl(photoUrls[i]);
       if (alt) visionUsed += 1;
     }
-    if (!alt) alt = contextualAlt(i, meta);
+    // Keep an existing custom alt if vision fails; only fall back to template when empty/generic.
+    if (!alt) {
+      if (!needsAlt(current) && !isGenericAlt(current, meta.name) && !force) {
+        continue;
+      }
+      alt = contextualAlt(i, meta);
+    }
+    if (alt === current) continue;
     alts[i] = alt;
     filled += 1;
   }
@@ -261,7 +345,9 @@ export async function handleGeneratePropertyAltText(req: any, res: any, body: an
   const useVision = body?.use_vision === true;
   const out = await ensurePropertyAltTexts(propertyId, {
     useVision,
-    visionLimit: body?.vision_limit ?? 12,
+    visionLimit: body?.vision_limit ?? (useVision ? 48 : 12),
+    force: body?.force === true,
+    replaceGeneric: body?.replace_generic !== false,
   });
   if ("status" in out && out.status) return json(res, out.status, { error: out.error });
   return json(res, 200, out);

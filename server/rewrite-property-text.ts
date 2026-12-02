@@ -113,12 +113,13 @@ function buildPrompt(ctx: PropertyContext, opts: {
 
   return `You write property descriptions for The 100 Collection — a curated portfolio of luxury vacation rentals.
 
-Write replacement body copy for the property's "text" section. Requirements:
-- Informative and inviting, warm premium editorial voice (not salesy or clickbait)
-- Clearly lay out the property's standout features and layout using only the facts provided
-- Include a short section on great things to do nearby / in the area when location context exists — keep it plausible for that destination; do not invent specific businesses that are not implied by the location
-- Prefer 3–5 short paragraphs separated by blank lines
-- Do not invent amenities, bed counts, or views that are not in the facts
+Write replacement body copy for the property's "text" section. Match the house style used across the portfolio:
+- Warm, informative, premium editorial voice (inviting, never salesy or clickbait)
+- About 3 full paragraphs separated by blank lines (roughly 180–320 words total)
+- Paragraph 1: introduce the home, setting, and standout character using only provided facts
+- Paragraph 2: layout, sleeping arrangements, indoor/outdoor living, and notable amenities from the facts
+- Paragraph 3: nearby area / things to do when location context exists — keep it plausible for that destination; do not invent specific businesses that are not implied by the location; close with practical stay notes only if present in the facts
+- Do not invent amenities, bed counts, views, fees, or policies that are not in the facts
 - Do not include a title/headline, markdown headings, bullet lists, or quotes around the whole piece
 - Return ONLY the description text
 
@@ -139,46 +140,84 @@ ${opts.previousSuggestion ? `\nPrevious suggestion to improve upon:\n${trimStr(o
 ${opts.notes ? `\nEditor notes for this rewrite:\n${trimStr(opts.notes, 1000)}\n` : ""}`;
 }
 
-async function callLlm(prompt: string): Promise<string> {
-  const key = String(process.env.OPENAI_API_KEY || process.env.AI_GATEWAY_API_KEY || "").trim();
+const GATEWAY_PREFERRED_MODEL = "openai/gpt-6-astra";
+const GATEWAY_FALLBACK_MODEL = "openai/gpt-4o-mini";
+
+function resolveGatewayAuth(): { key: string; base: string; models: string[] } {
+  const gatewayKey = String(process.env.AI_GATEWAY_API_KEY || "").trim();
+  const oidc = String(process.env.VERCEL_OIDC_TOKEN || "").trim();
+  const key = gatewayKey || oidc;
   const base = String(
-    process.env.OPENAI_BASE_URL || process.env.AI_GATEWAY_BASE_URL || "https://api.openai.com/v1"
+    process.env.AI_GATEWAY_BASE_URL || "https://ai-gateway.vercel.sh/v1"
   ).replace(/\/$/, "");
-  if (!key) throw new Error("AI is not configured (missing OPENAI_API_KEY)");
-
-  const res = await fetch(`${base}/chat/completions`, {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${key}`,
-      "Content-Type": "application/json",
-    },
-    signal: AbortSignal.timeout(90000),
-    body: JSON.stringify({
-      model: process.env.OPENAI_TEXT_MODEL || process.env.OPENAI_VISION_MODEL || "gpt-4o-mini",
-      temperature: 0.7,
-      max_tokens: 1400,
-      messages: [
-        {
-          role: "system",
-          content:
-            "You are an editorial writer for The 100 Collection luxury vacation rentals. Output plain text only.",
-        },
-        { role: "user", content: prompt },
-      ],
-    }),
-  });
-
-  if (!res.ok) {
-    const errText = await res.text().catch(() => "");
-    throw new Error(`AI request failed (${res.status})${errText ? `: ${errText.slice(0, 200)}` : ""}`);
+  const preferred = String(
+    process.env.AI_GATEWAY_MODEL || process.env.OPENAI_TEXT_MODEL || GATEWAY_PREFERRED_MODEL
+  ).trim();
+  const models = [preferred, GATEWAY_FALLBACK_MODEL].filter(
+    (m, i, arr) => m && arr.indexOf(m) === i
+  );
+  if (!key) {
+    throw new Error("AI is not configured (missing AI_GATEWAY_API_KEY)");
   }
-  const data = await res.json();
-  const text = String(data?.choices?.[0]?.message?.content || "")
-    .replace(/^```(?:text|markdown)?\s*/i, "")
-    .replace(/\s*```$/i, "")
-    .trim();
-  if (!text) throw new Error("AI returned empty text");
-  return text;
+  return { key, base, models };
+}
+
+function isFreeTierBlocked(status: number, errText: string): boolean {
+  if (status !== 403 && status !== 402) return false;
+  return /free tier|buy ai gateway credit|insufficient_funds|no_providers_available/i.test(
+    errText
+  );
+}
+
+async function callLlm(prompt: string): Promise<string> {
+  const { key, base, models } = resolveGatewayAuth();
+  const messages = [
+    {
+      role: "system",
+      content:
+        "You are an editorial writer for The 100 Collection luxury vacation rentals. Output plain text only — about three paragraphs in the portfolio house style.",
+    },
+    { role: "user", content: prompt },
+  ];
+
+  let lastError = "";
+  for (let i = 0; i < models.length; i++) {
+    const model = models[i];
+    const res = await fetch(`${base}/chat/completions`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${key}`,
+        "Content-Type": "application/json",
+      },
+      signal: AbortSignal.timeout(90000),
+      body: JSON.stringify({
+        model,
+        temperature: 0.7,
+        max_tokens: 1400,
+        messages,
+      }),
+    });
+
+    if (!res.ok) {
+      const errText = await res.text().catch(() => "");
+      lastError = `AI request failed (${res.status})${errText ? `: ${errText.slice(0, 200)}` : ""}`;
+      if (i < models.length - 1 && isFreeTierBlocked(res.status, errText)) {
+        console.warn(`[rewritePropertyText] ${model} unavailable; trying ${models[i + 1]}`);
+        continue;
+      }
+      throw new Error(lastError);
+    }
+
+    const data = await res.json();
+    const text = String(data?.choices?.[0]?.message?.content || "")
+      .replace(/^```(?:text|markdown)?\s*/i, "")
+      .replace(/\s*```$/i, "")
+      .trim();
+    if (!text) throw new Error("AI returned empty text");
+    return text;
+  }
+
+  throw new Error(lastError || "AI request failed");
 }
 
 export async function handleRewritePropertyText(req: any, res: any, body: any = {}) {
