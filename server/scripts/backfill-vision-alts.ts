@@ -1,12 +1,14 @@
 /**
- * Replace template/generic photo_alt_texts with vision-generated copy.
+ * Fill empty/template photo_alt_texts with existing table alts first, then vision.
+ * Loops until no active properties still have missing alts (or max-passes reached).
  *
  * Usage:
  *   npx tsx server/scripts/backfill-vision-alts.ts
  *   npx tsx server/scripts/backfill-vision-alts.ts --limit=50
  *   npx tsx server/scripts/backfill-vision-alts.ts --active-only=false
+ *   npx tsx server/scripts/backfill-vision-alts.ts --max-passes=20
  */
-import { writeFileSync, appendFileSync, mkdirSync } from "node:fs";
+import { appendFileSync, mkdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { getNeonPool } from "../neon-db.js";
@@ -66,15 +68,17 @@ async function listTargets(opts: { activeOnly: boolean; limit: number }) {
       genericSlots,
       photoCount: urls.length,
     });
-    if (targets.length >= opts.limit) break;
   }
 
-  return targets;
+  // Smallest gaps first so progress lands quickly, then resume larger galleries.
+  targets.sort((a, b) => a.genericSlots - b.genericSlots || a.name.localeCompare(b.name));
+  return targets.slice(0, opts.limit);
 }
 
 async function main() {
   const activeOnly = argValue("active-only", "true") !== "false";
   const limit = Math.max(1, Number(argValue("limit", "5000")) || 5000);
+  const maxPasses = Math.max(1, Number(argValue("max-passes", "50")) || 50);
   const here = dirname(fileURLToPath(import.meta.url));
   const logPath = resolve(here, "../../.tmp/vision-alt-backfill.log");
   mkdirSync(dirname(logPath), { recursive: true });
@@ -85,56 +89,66 @@ async function main() {
     appendFileSync(logPath, `${row}\n`);
   };
 
-  writeFileSync(logPath, "");
-  log(`Starting vision alt backfill activeOnly=${activeOnly} limit=${limit}`);
+  log(`Starting vision alt backfill activeOnly=${activeOnly} limit=${limit} maxPasses=${maxPasses}`);
 
-  const targets = await listTargets({ activeOnly, limit });
-  const totalGeneric = targets.reduce((n, t) => n + t.genericSlots, 0);
-  log(`Queued ${targets.length} properties / ${totalGeneric} template slots`);
+  let grandVision = 0;
+  let grandFilled = 0;
+  let grandReused = 0;
+  let grandErrors = 0;
 
-  let processed = 0;
-  let visionTotal = 0;
-  let filledTotal = 0;
-  let errors = 0;
-
-  for (const target of targets) {
-    processed += 1;
-    try {
-      const out = await ensurePropertyAltTexts(target.id, {
-        useVision: true,
-        replaceGeneric: true,
-        clearGenericOnMiss: false, // keep retrying templates until vision succeeds
-        visionLimit: Math.max(target.photoCount, target.genericSlots),
-      });
-      if ("error" in out && out.error) {
-        errors += 1;
-        log(`ERROR ${target.name} (${target.id}): ${out.error}`);
-        continue;
-      }
-      const vision = Number((out as any).vision_count || 0);
-      const filled = Number((out as any).filled || 0);
-      visionTotal += vision;
-      filledTotal += filled;
-      log(
-        `[${processed}/${targets.length}] ${target.name}: vision=${vision} filled=${filled} wasGeneric=${target.genericSlots}`
-      );
-    } catch (e: any) {
-      errors += 1;
-      log(`ERROR ${target.name} (${target.id}): ${e?.message || e}`);
+  for (let pass = 1; pass <= maxPasses; pass++) {
+    const targets = await listTargets({ activeOnly, limit });
+    const totalGeneric = targets.reduce((n, t) => n + t.genericSlots, 0);
+    log(`Pass ${pass}: queued ${targets.length} properties / ${totalGeneric} missing slots`);
+    if (!targets.length) {
+      log("All active property image alts are filled.");
+      break;
     }
+
+    let processed = 0;
+    for (const target of targets) {
+      processed += 1;
+      log(
+        `Pass ${pass} [${processed}/${targets.length}] start ${target.name} missing=${target.genericSlots}`
+      );
+      try {
+        const out = await ensurePropertyAltTexts(target.id, {
+          useVision: true,
+          replaceGeneric: true,
+          clearGenericOnMiss: false,
+          visionLimit: Math.max(target.photoCount, target.genericSlots),
+        });
+        if ("error" in out && out.error) {
+          grandErrors += 1;
+          log(`ERROR ${target.name} (${target.id}): ${out.error}`);
+          continue;
+        }
+        const vision = Number((out as any).vision_count || 0);
+        const filled = Number((out as any).filled || 0);
+        const reused = Number((out as any).reused_count || 0);
+        grandVision += vision;
+        grandFilled += filled;
+        grandReused += reused;
+        log(
+          `Pass ${pass} [${processed}/${targets.length}] ${target.name}: vision=${vision} reused=${reused} filled=${filled}`
+        );
+      } catch (e: any) {
+        grandErrors += 1;
+        log(`ERROR ${target.name} (${target.id}): ${e?.message || e}`);
+      }
+    }
+
+    const remaining = await listTargets({ activeOnly, limit: 100000 });
+    const remainingSlots = remaining.reduce((n, t) => n + t.genericSlots, 0);
+    log(
+      `Pass ${pass} complete. remainingProps=${remaining.length} remainingSlots=${remainingSlots} totals filled=${grandFilled} vision=${grandVision} reused=${grandReused} errors=${grandErrors}`
+    );
+    if (!remaining.length) break;
   }
 
   log(
-    `Done. processed=${processed} vision=${visionTotal} filled=${filledTotal} errors=${errors}`
+    `Done. filled=${grandFilled} vision=${grandVision} reused=${grandReused} errors=${grandErrors}`
   );
-
-  // Re-count remaining generics for status.
-  const remaining = await listTargets({ activeOnly, limit: 100000 });
-  const remainingSlots = remaining.reduce((n, t) => n + t.genericSlots, 0);
-  log(
-    `Remaining properties with templates: ${remaining.length} (${remainingSlots} slots)`
-  );
-
   await getNeonPool().end();
 }
 

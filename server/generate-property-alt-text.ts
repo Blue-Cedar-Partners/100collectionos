@@ -81,6 +81,127 @@ function listingMetadataKeys(data: Record<string, any>): string[] {
   return [...keys].filter(Boolean);
 }
 
+function filenameFromUrl(value: string | null | undefined): string {
+  const raw = String(value || "").trim();
+  if (!raw) return "";
+  try {
+    const segment = new URL(raw).pathname.split("/").filter(Boolean).pop() || "";
+    return decodeURIComponent(segment.split("?")[0]?.split("#")[0] || "");
+  } catch {
+    const segment = raw.split("/").filter(Boolean).pop() || "";
+    return decodeURIComponent(segment.split("?")[0]?.split("#")[0] || "");
+  }
+}
+
+/**
+ * Pull existing non-template alts from image_metadata + cms.properties for a
+ * property gallery, aligned to photo_urls order when possible.
+ */
+export async function loadExistingAltsFromTables(
+  data: Record<string, any>,
+  photoUrls: string[]
+): Promise<string[]> {
+  const out = photoUrls.map(() => "");
+  if (!photoUrls.length) return out;
+  const propertyName = String(data?.property_name || "").trim();
+  const accept = (value: unknown) => {
+    const text = String(value || "").trim();
+    if (!text || isGenericAlt(text, propertyName)) return "";
+    return text;
+  };
+
+  const pool = getNeonPool();
+  const keys = listingMetadataKeys(data);
+
+  // 1) cms.properties twins (may still hold custom alts after portal clears)
+  try {
+    const base44Id = String(data?.id || "").trim();
+    const supabaseId = String(data?.supabase_property_id || "").trim();
+    const { rows: cmsRows } = await pool.query(
+      `SELECT photo_alt_texts
+       FROM cms.properties
+       WHERE ($1::text <> '' AND (id = 'base44:' || $1 OR base44_property_id = $1))
+          OR ($2::text <> '' AND (id = 'supabase:' || $2 OR supabase_property_id = $2))
+          OR ($3::text <> '' AND (listing_url = $3 OR vrm_url = $3 OR url = $3))
+       ORDER BY CASE
+         WHEN id LIKE 'base44:%' THEN 0
+         WHEN id LIKE 'supabase:%' THEN 1
+         ELSE 2
+       END`,
+      [base44Id, supabaseId, String(data?.listing_url || data?.vrm_url || "").trim()]
+    );
+    for (const row of cmsRows) {
+      const alts = asStringArray(row.photo_alt_texts);
+      for (let i = 0; i < out.length; i++) {
+        if (out[i]) continue;
+        const hit = accept(alts[i]);
+        if (hit) out[i] = hit;
+      }
+    }
+  } catch (e: any) {
+    console.warn("[generatePropertyAltText] cms alt lookup failed:", e?.message || e);
+  }
+
+  // 2) image_metadata by listing keys (order) + URL/filename match
+  if (keys.length) {
+    try {
+      const { rows } = await pool.query(
+        `SELECT data->>'alttext' AS alttext,
+                data->>'original_url' AS original_url,
+                data->>'public_url' AS public_url,
+                data->>'storage_path' AS storage_path,
+                data->>'filename' AS filename
+         FROM supabase.image_metadata
+         WHERE data->>'property_url' = ANY($1::text[])
+            OR data->>'proppage' = ANY($1::text[])
+         ORDER BY NULLIF(data->>'created_at', '') ASC NULLS LAST, id ASC`,
+        [keys]
+      );
+
+      const byUrl = new Map<string, string>();
+      const byFile = new Map<string, string>();
+      const ordered: string[] = [];
+      for (const row of rows) {
+        const alt = accept(row.alttext);
+        if (!alt) continue;
+        ordered.push(alt);
+        for (const candidate of [row.original_url, row.public_url, row.storage_path]) {
+          const url = String(candidate || "").trim();
+          if (url && !byUrl.has(url)) byUrl.set(url, alt);
+        }
+        for (const candidate of [row.filename, row.storage_path, filenameFromUrl(row.original_url), filenameFromUrl(row.public_url)]) {
+          const file = String(candidate || "").trim();
+          if (file && !byFile.has(file)) byFile.set(file, alt);
+        }
+      }
+
+      for (let i = 0; i < out.length; i++) {
+        if (out[i]) continue;
+        const url = photoUrls[i];
+        const fromUrl = accept(byUrl.get(url) || "");
+        if (fromUrl) {
+          out[i] = fromUrl;
+          continue;
+        }
+        const fromFile = accept(byFile.get(filenameFromUrl(url)) || "");
+        if (fromFile) {
+          out[i] = fromFile;
+          continue;
+        }
+        const fromOrder = accept(ordered[i] || "");
+        if (fromOrder) out[i] = fromOrder;
+      }
+    } catch (e: any) {
+      console.warn(
+        "[generatePropertyAltText] image_metadata alt lookup failed:",
+        e?.message || e
+      );
+    }
+  }
+
+  return out;
+}
+
 /** Write non-generic portal alts onto Neon image_metadata rows by gallery order. */
 async function syncVisionAltsToImageMetadata(
   data: Record<string, any>,
@@ -134,6 +255,74 @@ function sleep(ms: number) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+/** Gateway team limits are ~5 RPM per model — rotate to raise bulk throughput. */
+const DEFAULT_VISION_MODELS = [
+  "openai/gpt-4o-mini",
+  "google/gemini-2.5-flash",
+  "openai/gpt-4.1-mini",
+  "google/gemini-2.5-flash-lite",
+  "openai/gpt-4.1-nano",
+];
+
+const visionModelCooldownUntil = new Map<string, number>();
+let visionModelCursor = 0;
+
+function configuredVisionModels(usingGateway: boolean): string[] {
+  const raw = String(
+    process.env.AI_GATEWAY_VISION_MODELS ||
+      process.env.AI_GATEWAY_VISION_MODEL ||
+      process.env.OPENAI_VISION_MODEL ||
+      ""
+  ).trim();
+  if (raw) {
+    return raw
+      .split(",")
+      .map((v) => v.trim())
+      .filter(Boolean);
+  }
+  return usingGateway ? DEFAULT_VISION_MODELS : ["gpt-4o-mini"];
+}
+
+function pickVisionModel(models: string[]): string {
+  if (models.length === 1) return models[0];
+  const now = Date.now();
+  for (let i = 0; i < models.length; i++) {
+    const idx = (visionModelCursor + i) % models.length;
+    const model = models[idx];
+    if ((visionModelCooldownUntil.get(model) || 0) <= now) {
+      visionModelCursor = (idx + 1) % models.length;
+      return model;
+    }
+  }
+  // All cooling down — pick the soonest-ready model.
+  let best = models[0];
+  let bestAt = visionModelCooldownUntil.get(best) || 0;
+  for (const model of models) {
+    const until = visionModelCooldownUntil.get(model) || 0;
+    if (until < bestAt) {
+      best = model;
+      bestAt = until;
+    }
+  }
+  return best;
+}
+
+function markVisionModelRateLimited(model: string, retryAfterMs: number) {
+  const wait = Math.max(1000, Math.min(120000, retryAfterMs));
+  visionModelCooldownUntil.set(model, Date.now() + wait);
+}
+
+function parseRetryAfterMs(res: Response, errText: string): number {
+  const header = res.headers.get("retry-after");
+  if (header) {
+    const asNum = Number(header);
+    if (Number.isFinite(asNum) && asNum >= 0) return asNum * 1000;
+  }
+  const match = errText.match(/Retry after\s+(\d+)\s*s/i);
+  if (match) return Number(match[1]) * 1000;
+  return 15000;
+}
+
 async function visionAltViaOpenAI(imageUrl: string): Promise<string | null> {
   const gatewayKey = String(process.env.AI_GATEWAY_API_KEY || "").trim();
   const oidc = String(process.env.VERCEL_OIDC_TOKEN || "").trim();
@@ -147,14 +336,15 @@ async function visionAltViaOpenAI(imageUrl: string): Promise<string | null> {
   ).replace(/\/$/, "");
   if (!key) return null;
 
-  const model = String(
-    process.env.AI_GATEWAY_VISION_MODEL ||
-      process.env.OPENAI_VISION_MODEL ||
-      (usingGateway ? "openai/gpt-4o-mini" : "gpt-4o-mini")
-  ).trim();
+  const models = configuredVisionModels(usingGateway);
+  const maxAttempts = Math.max(6, models.length * 2);
 
-  const maxAttempts = 5;
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    const model = pickVisionModel(models);
+    const readyAt = visionModelCooldownUntil.get(model) || 0;
+    const waitForModel = readyAt - Date.now();
+    if (waitForModel > 0) await sleep(waitForModel);
+
     try {
       const payload: Record<string, unknown> = {
         model,
@@ -169,10 +359,6 @@ async function visionAltViaOpenAI(imageUrl: string): Promise<string | null> {
           },
         ],
       };
-      // Prefer OpenAI over Azure — Azure team limit is ~5 RPM and stalls bulk backfill.
-      if (usingGateway) {
-        payload.providerOptions = { gateway: { order: ["openai", "azure"] } };
-      }
 
       const res = await fetch(`${base}/chat/completions`, {
         method: "POST",
@@ -185,35 +371,36 @@ async function visionAltViaOpenAI(imageUrl: string): Promise<string | null> {
       });
       if (res.status === 429) {
         const errText = await res.text().catch(() => "");
-        const waitMs = Math.min(60000, 8000 * attempt);
+        const waitMs = parseRetryAfterMs(res, errText);
+        markVisionModelRateLimited(model, waitMs);
         console.warn(
-          `[generatePropertyAltText] openai vision 429 (attempt ${attempt}/${maxAttempts}), waiting ${waitMs}ms`,
+          `[generatePropertyAltText] vision 429 ${model} (attempt ${attempt}/${maxAttempts}), cooling ${waitMs}ms`,
           errText.slice(0, 120)
         );
-        await sleep(waitMs);
         continue;
       }
       if (!res.ok) {
         const errText = await res.text().catch(() => "");
         console.warn(
-          "[generatePropertyAltText] openai vision status",
+          "[generatePropertyAltText] vision status",
+          model,
           res.status,
           errText.slice(0, 160)
         );
-        return null;
+        // Soft-cooldown failed model briefly, then try another.
+        markVisionModelRateLimited(model, 5000);
+        continue;
       }
       const data = await res.json();
       const text = String(data?.choices?.[0]?.message?.content || "")
         .replace(/^["']|["']$/g, "")
         .trim();
+      // Pace under ~5 RPM/model even when responses are fast.
+      markVisionModelRateLimited(model, 12000);
       return text.slice(0, 200) || null;
     } catch (e: any) {
-      console.warn("[generatePropertyAltText] openai vision failed", e?.message || e);
-      if (attempt < maxAttempts) {
-        await sleep(2000 * attempt);
-        continue;
-      }
-      return null;
+      console.warn("[generatePropertyAltText] vision failed", model, e?.message || e);
+      markVisionModelRateLimited(model, 3000);
     }
   }
   return null;
@@ -321,6 +508,7 @@ export async function ensurePropertyAltTexts(
 
   let filled = 0;
   let cleared = 0;
+  let reused = 0;
   let visionUsed = 0;
   const useVision = !!opts.useVision;
   const force = !!opts.force;
@@ -331,6 +519,11 @@ export async function ensurePropertyAltTexts(
       : useVision;
   const visionLimit = Math.max(0, Number(opts.visionLimit ?? (useVision ? 48 : 12)) || 0);
 
+  // Prefer alts already stored in image_metadata / cms before calling vision.
+  const existingFromTables = force
+    ? photoUrls.map(() => "")
+    : await loadExistingAltsFromTables({ ...row.data, id: row.id }, photoUrls);
+
   for (let i = 0; i < photoUrls.length; i++) {
     const current = alts[i];
     const currentIsGeneric = isGenericAlt(current, meta.name);
@@ -339,6 +532,16 @@ export async function ensurePropertyAltTexts(
       needsAlt(current) ||
       (replaceGeneric && currentIsGeneric);
     if (!shouldFill) continue;
+
+    const reusedAlt = String(existingFromTables[i] || "").trim();
+    if (reusedAlt && !isGenericAlt(reusedAlt, meta.name)) {
+      if (reusedAlt !== current) {
+        alts[i] = reusedAlt;
+        filled += 1;
+        reused += 1;
+      }
+      continue;
+    }
 
     let alt: string | null = null;
     if (useVision && visionUsed < visionLimit) {
@@ -418,6 +621,7 @@ export async function ensurePropertyAltTexts(
     photo_alt_texts: alts,
     generated_count: filled,
     vision_count: visionUsed,
+    reused_count: reused,
     cleared_generic: cleared,
     total: photoUrls.length,
     filled,
