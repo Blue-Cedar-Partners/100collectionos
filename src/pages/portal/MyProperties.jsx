@@ -384,6 +384,8 @@ export default function MyProperties() {
                       <PropertyThumbnail
                         listingUrl={item.listing_url}
                         fallbackUrl={item.photo_urls?.[0] || item.images?.[0]}
+                        propertyName={item.property_name || "Property"}
+                        photoAltTexts={item.photo_alt_texts}
                         icon={isPortfolio ? Building2 : Home}
                         className="w-14 h-12 rounded-xl"
                       />
@@ -480,6 +482,8 @@ export default function MyProperties() {
                       <PropertyThumbnail
                         listingUrl={item.listing_url}
                         fallbackUrl={item.photo_urls?.[0]}
+                        propertyName={item.property_name || "Property"}
+                        photoAltTexts={item.photo_alt_texts}
                         icon={isPortfolio ? Building2 : Home}
                         className="w-12 h-10 rounded-lg"
                       />

@@ -55,12 +55,98 @@ function needsAlt(existing: string | null | undefined) {
   return !String(existing || "").trim();
 }
 
+function listingMetadataKeys(data: Record<string, any>): string[] {
+  const keys = new Set<string>();
+  const add = (value: unknown) => {
+    const text = String(value || "").trim();
+    if (!text) return;
+    keys.add(text);
+    keys.add(text.replace(/\/+$/, ""));
+    try {
+      if (/^https?:\/\//i.test(text)) {
+        const pathname = new URL(text).pathname;
+        if (pathname.startsWith("/destinations/")) {
+          keys.add(pathname);
+          keys.add(pathname.replace(/\/+$/, ""));
+        }
+      }
+    } catch {
+      /* ignore */
+    }
+  };
+  add(data?.vrm_url);
+  add(data?.listing_url);
+  add(data?.url);
+  add(data?.hundred_collection_url);
+  return [...keys].filter(Boolean);
+}
+
+/** Write non-generic portal alts onto Neon image_metadata rows by gallery order. */
+async function syncVisionAltsToImageMetadata(
+  data: Record<string, any>,
+  alts: string[]
+) {
+  const propertyName = String(data?.property_name || "").trim();
+  const customAlts = alts.map((alt) => {
+    const text = String(alt || "").trim();
+    if (!text || isGenericAlt(text, propertyName)) return "";
+    return text;
+  });
+  if (!customAlts.some(Boolean)) return { updated: 0 };
+
+  const keys = listingMetadataKeys(data);
+  if (!keys.length) return { updated: 0 };
+
+  const pool = getNeonPool();
+  const { rows } = await pool.query(
+    `SELECT id, data->>'alttext' AS alttext
+     FROM supabase.image_metadata
+     WHERE data->>'property_url' = ANY($1::text[])
+        OR data->>'proppage' = ANY($1::text[])
+     ORDER BY NULLIF(data->>'created_at', '') ASC NULLS LAST, id ASC`,
+    [keys]
+  );
+  if (!rows.length) return { updated: 0 };
+
+  let updated = 0;
+  for (let i = 0; i < rows.length; i++) {
+    const next = customAlts[i];
+    if (!next) continue;
+    const current = String(rows[i]?.alttext || "").trim();
+    if (current === next) continue;
+    await pool.query(
+      `UPDATE supabase.image_metadata
+       SET data = jsonb_set(
+         COALESCE(data, '{}'::jsonb),
+         '{alttext}',
+         to_jsonb($1::text),
+         true
+       )
+       WHERE id = $2`,
+      [next, rows[i].id]
+    );
+    updated += 1;
+  }
+  return { updated };
+}
+
 async function visionAltViaOpenAI(imageUrl: string): Promise<string | null> {
-  const key = String(process.env.OPENAI_API_KEY || process.env.AI_GATEWAY_API_KEY || "").trim();
+  const gatewayKey = String(process.env.AI_GATEWAY_API_KEY || "").trim();
+  const oidc = String(process.env.VERCEL_OIDC_TOKEN || "").trim();
+  const key = gatewayKey || oidc || String(process.env.OPENAI_API_KEY || "").trim();
   const base = String(
-    process.env.OPENAI_BASE_URL || process.env.AI_GATEWAY_BASE_URL || "https://api.openai.com/v1"
+    process.env.AI_GATEWAY_BASE_URL ||
+      (gatewayKey || oidc ? "https://ai-gateway.vercel.sh/v1" : "") ||
+      process.env.OPENAI_BASE_URL ||
+      "https://api.openai.com/v1"
   ).replace(/\/$/, "");
   if (!key) return null;
+
+  const model = String(
+    process.env.AI_GATEWAY_VISION_MODEL ||
+      process.env.OPENAI_VISION_MODEL ||
+      (gatewayKey || oidc ? "openai/gpt-4o-mini" : "gpt-4o-mini")
+  ).trim();
 
   try {
     const res = await fetch(`${base}/chat/completions`, {
@@ -71,7 +157,7 @@ async function visionAltViaOpenAI(imageUrl: string): Promise<string | null> {
       },
       signal: AbortSignal.timeout(45000),
       body: JSON.stringify({
-        model: process.env.OPENAI_VISION_MODEL || "gpt-4o-mini",
+        model,
         max_tokens: 80,
         messages: [
           {
@@ -85,7 +171,12 @@ async function visionAltViaOpenAI(imageUrl: string): Promise<string | null> {
       }),
     });
     if (!res.ok) {
-      console.warn("[generatePropertyAltText] openai vision status", res.status);
+      const errText = await res.text().catch(() => "");
+      console.warn(
+        "[generatePropertyAltText] openai vision status",
+        res.status,
+        errText.slice(0, 160)
+      );
       return null;
     }
     const data = await res.json();
@@ -261,6 +352,16 @@ export async function ensurePropertyAltTexts(
       );
     } catch (e: any) {
       console.warn("[generatePropertyAltText] cms sync failed:", e?.message || e);
+    }
+
+    // Live site also reads supabase.image_metadata.alttext by gallery order.
+    try {
+      await syncVisionAltsToImageMetadata(row.data, alts);
+    } catch (e: any) {
+      console.warn(
+        "[generatePropertyAltText] image_metadata sync failed:",
+        e?.message || e
+      );
     }
   }
 

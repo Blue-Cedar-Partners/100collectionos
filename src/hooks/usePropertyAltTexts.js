@@ -3,12 +3,30 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { base44 } from "@/api/base44Client";
 import { normalizeStorageUrl } from "@/lib/supabase";
 
-function altsIncomplete(photoUrls, photoAltTexts) {
+/** Template alts from contextual backfill — not image-specific custom copy. */
+export function isGenericAlt(alt, propertyName = "") {
+  const text = String(alt || "").trim();
+  if (!text) return true;
+  if (/— photo \d+$/i.test(text)) return true;
+  if (/\(image \d+\)$/i.test(text)) return true;
+  if (/^Interior or exterior view of /i.test(text)) return true;
+  if (/curated property photography \d+$/i.test(text)) return true;
+  if (/^Photo \d+$/i.test(text)) return true;
+  const name = String(propertyName || "").trim();
+  if (name) {
+    const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    if (new RegExp(`^${escaped} - Photo \\d+$`, "i").test(text)) return true;
+    if (new RegExp(`^${escaped}, a luxury .+ — photo \\d+$`, "i").test(text)) return true;
+  }
+  return false;
+}
+
+function altsIncomplete(photoUrls, photoAltTexts, propertyName = "") {
   const urls = Array.isArray(photoUrls) ? photoUrls.filter(Boolean) : [];
   if (!urls.length) return false;
   const alts = Array.isArray(photoAltTexts) ? photoAltTexts : [];
   if (alts.length < urls.length) return true;
-  return urls.some((_, i) => !String(alts[i] || "").trim());
+  return urls.some((_, i) => isGenericAlt(alts[i], propertyName));
 }
 
 /**
@@ -16,7 +34,10 @@ function altsIncomplete(photoUrls, photoAltTexts) {
  * that triggers the generatePropertyAltText backend function (admin only).
  * When autoEnsure is true, missing alts are filled automatically on load.
  */
-export function usePropertyAltTexts(propertyId, { autoEnsure = false, photoUrls, photoAltTexts } = {}) {
+export function usePropertyAltTexts(
+  propertyId,
+  { autoEnsure = false, photoUrls, photoAltTexts, propertyName = "" } = {}
+) {
   const queryClient = useQueryClient();
   const [isGenerating, setIsGenerating] = useState(false);
   const ensureStarted = useRef(false);
@@ -32,13 +53,14 @@ export function usePropertyAltTexts(propertyId, { autoEnsure = false, photoUrls,
     initialData: Array.isArray(photoAltTexts) ? photoAltTexts : undefined,
   });
 
-  const generate = useCallback(async ({ useVision = true } = {}) => {
+  const generate = useCallback(async ({ useVision = true, replaceGeneric = true } = {}) => {
     if (!propertyId) return null;
     setIsGenerating(true);
     try {
       const res = await base44.functions.invoke("generatePropertyAltText", {
         property_id: propertyId,
         use_vision: useVision,
+        replace_generic: replaceGeneric,
       });
       const body = res?.data || res;
       await queryClient.invalidateQueries({ queryKey: ["property-alt-texts", propertyId] });
@@ -49,15 +71,15 @@ export function usePropertyAltTexts(propertyId, { autoEnsure = false, photoUrls,
     }
   }, [propertyId, queryClient]);
 
-  // Auto-fill any missing alts when the property is viewed
+  // Upgrade missing/generic alts with vision (never persist template placeholders).
   useEffect(() => {
     if (!autoEnsure || !propertyId || ensureStarted.current) return;
-    if (!altsIncomplete(photoUrls, photoAltTexts ?? altTexts)) return;
+    if (!altsIncomplete(photoUrls, photoAltTexts ?? altTexts, propertyName)) return;
     ensureStarted.current = true;
-    generate({ useVision: false }).catch(() => {
+    generate({ useVision: true, replaceGeneric: true }).catch(() => {
       ensureStarted.current = false;
     });
-  }, [autoEnsure, propertyId, photoUrls, photoAltTexts, altTexts, generate]);
+  }, [autoEnsure, propertyId, photoUrls, photoAltTexts, altTexts, propertyName, generate]);
 
   return { altTexts, generate, isGenerating };
 }
@@ -107,19 +129,35 @@ export function resolveSavedAlt({
   photoUrls = [],
   photoAltTexts = [],
   localAlts = [],
+  propertyName = "",
+  /** When true (default), template placeholders are treated as missing. */
+  rejectGeneric = true,
 } = {}) {
   const alts = normalizeAltTexts(photoAltTexts);
-  const fromLocal = String(localAlts?.[index] || "").trim();
+  const accept = (value) => {
+    const text = String(value || "").trim();
+    if (!text) return "";
+    if (rejectGeneric && isGenericAlt(text, propertyName)) return "";
+    return text;
+  };
+
+  const fromLocal = accept(localAlts?.[index]);
   if (fromLocal) return fromLocal;
 
   const map = buildAltTextMap(
     Array.isArray(photoUrls) && photoUrls.length ? photoUrls : galleryUrls,
     alts
   );
-  if (url && map.has(url)) return String(map.get(url) || "").trim();
+  if (url && map.has(url)) {
+    const hit = accept(map.get(url));
+    if (hit) return hit;
+  }
   if (url) {
     const normalized = normalizeStorageUrl(url) || url;
-    if (map.has(normalized)) return String(map.get(normalized) || "").trim();
+    if (map.has(normalized)) {
+      const hit = accept(map.get(normalized));
+      if (hit) return hit;
+    }
   }
 
   const urls = Array.isArray(photoUrls) && photoUrls.length ? photoUrls : galleryUrls;
@@ -130,13 +168,13 @@ export function resolveSavedAlt({
       if (u === url) return true;
       return (normalizeStorageUrl(u) || u) === normalized;
     });
-    if (urlIdx >= 0 && String(alts[urlIdx] || "").trim()) {
-      return String(alts[urlIdx]).trim();
+    if (urlIdx >= 0) {
+      const hit = accept(alts[urlIdx]);
+      if (hit) return hit;
     }
   }
 
-  if (String(alts[index] || "").trim()) return String(alts[index]).trim();
-  return "";
+  return accept(alts[index]);
 }
 
 /**

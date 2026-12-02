@@ -166,6 +166,7 @@ export default function PropertyDetail() {
     autoEnsure: !!baseProperty?.id,
     photoUrls: property?.photo_urls || baseProperty?.photo_urls,
     photoAltTexts: property?.photo_alt_texts || baseProperty?.photo_alt_texts,
+    propertyName: property?.property_name || baseProperty?.property_name || "",
   });
   const resolvedPhotoAltTexts = useMemo(() => {
     if (Array.isArray(fetchedAltTexts) && fetchedAltTexts.some((a) => String(a || "").trim())) {

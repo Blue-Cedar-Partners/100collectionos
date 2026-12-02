@@ -389,6 +389,28 @@ export async function syncPropertyRecordToCms(
       `UPDATE cms.properties SET ${sets} WHERE id = $1`,
       [existing[0].id, ...keys.map((k) => toSqlValue(k, patch[k]))]
     );
+
+    // Keep twin CMS rows (base44:* / supabase:*) on the same custom alt array.
+    if (patch.photo_alt_texts !== undefined) {
+      await pool.query(
+        `UPDATE cms.properties
+         SET photo_alt_texts = $1::jsonb
+         WHERE id <> $2
+           AND (
+             ($3::text IS NOT NULL AND (id = 'base44:' || $3 OR base44_property_id = $3))
+             OR ($4::text IS NOT NULL AND (id = 'supabase:' || $4 OR supabase_property_id = $4))
+             OR ($5::text IS NOT NULL AND (listing_url = $5 OR vrm_url = $5 OR url = $5))
+           )`,
+        [
+          JSON.stringify(patch.photo_alt_texts),
+          existing[0].id,
+          base44Id || null,
+          supabaseId || null,
+          listingUrl || null,
+        ]
+      );
+    }
+
     return { ok: true as const, id: existing[0].id, updated: rowCount || 0, created: false };
   }
 

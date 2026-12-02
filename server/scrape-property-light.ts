@@ -90,9 +90,25 @@ function resolveUrl(raw: string, baseUrl: string) {
   return /^https?:\/\//i.test(u) ? u : "";
 }
 
+/** Skip Guesty/CDN thumbnails — scrape full-size assets only. */
+function isThumbnailPhoto(url: string) {
+  const lower = String(url || "").toLowerCase();
+  if (!lower) return false;
+  if (/\/t_default_thumb(?:\/|$)/i.test(lower)) return true;
+  if (/\/t_[^/]*thumb[^/]*(?:\/|$)/i.test(lower)) return true;
+  if (/\/thumbnail_/i.test(lower)) return true;
+  if (/[-_]thumb(?:nail)?(?=[./?]|$)/i.test(lower)) return true;
+  if (/-\d{2,3}x\d{2,3}\.(?:jpe?g|png|webp|gif|avif)(?:\?|$)/i.test(lower)) {
+    const m = lower.match(/-(\d{2,3})x(\d{2,3})\./i);
+    if (m && Number(m[1]) <= 400 && Number(m[2]) <= 400) return true;
+  }
+  return false;
+}
+
 function looksLikePhoto(url: string) {
   const lower = url.toLowerCase();
   if (BAD_SUBSTRINGS.some((s) => lower.includes(s))) return false;
+  if (isThumbnailPhoto(url)) return false;
   if (/\.(mp4|webm|mov|m4v)(\?|$)/i.test(lower)) return false;
   // Prefer real image URLs; also keep known VRS / CDN hosts without extensions.
   if (/\.(jpe?g|png|webp|avif)(\?|$|&|#)/i.test(lower)) return true;
@@ -115,14 +131,15 @@ function looksLikePhoto(url: string) {
 }
 
 function preferFullSize(url: string) {
-  let next = url.replace(/\/thumbnail_/gi, "/image_").replace(/[-_]thumb(nail)?(?=\.|$)/gi, "");
+  if (isThumbnailPhoto(url)) return "";
+  let next = url;
   // Guesty: keep a large f_auto transform so browsers get image/jpeg
   // (raw paths often return application/octet-stream and won't render in <img>).
   if (/assets\.guesty\.com/i.test(next)) {
     next = next.split("?")[0];
-    if (/\/image\/upload\/w_[^/]+\//i.test(next)) {
+    if (/\/image\/upload\/(?:[^/]+_[^/,]+(?:,[^/]+)*)\//i.test(next)) {
       next = next.replace(
-        /\/image\/upload\/w_[^/]+\//i,
+        /\/image\/upload\/(?:[^/]+_[^/,]+(?:,[^/]+)*)\//i,
         "/image/upload/w_1600,c_limit,q_auto,f_auto/"
       );
     } else if (/\/image\/upload\//i.test(next) && !/\.(jpe?g|png|webp|gif|avif)(\?|$)/i.test(next)) {
@@ -137,11 +154,19 @@ function preferFullSize(url: string) {
 }
 
 function photoDedupeKey(url: string) {
-  let key = String(url || "").split("?")[0].toLowerCase();
-  if (/assets\.guesty\.com/i.test(key)) {
-    key = key.replace(/\/image\/upload\/(?:w_[^/]+\/)?/i, "/image/upload/");
+  const raw = String(url || "").split("?")[0];
+  if (!raw) return "";
+  try {
+    const u = new URL(raw.replace(/^http:\/\//i, "https://"));
+    if (/assets\.guesty\.com/i.test(u.host)) {
+      const parts = u.pathname.split("/").filter(Boolean);
+      const last = (parts[parts.length - 1] || "").toLowerCase();
+      if (last) return `guesty:${last}`;
+    }
+    return `${u.origin}${u.pathname}`.toLowerCase().replace(/-\d+x\d+(\.[a-z0-9]+)$/i, "$1");
+  } catch {
+    return raw.toLowerCase().replace(/-\d+x\d+(\.[a-z0-9]+)$/i, "$1");
   }
-  return key.replace(/-\d+x\d+(\.[a-z0-9]+)$/i, "$1");
 }
 
 /** Decode entities, strip tags, and fix glued sentences from Streamline HTML. */
@@ -505,8 +530,9 @@ function extractPhotos(html: string, pageUrl: string, jsonLd: any[] = []) {
   const add = (raw: string) => {
     if (found.length >= MAX_PHOTOS) return false;
     const resolved = resolveUrl(raw, pageUrl);
-    if (!resolved || !looksLikePhoto(resolved)) return true;
+    if (!resolved || isThumbnailPhoto(resolved) || !looksLikePhoto(resolved)) return true;
     const preferred = preferFullSize(resolved);
+    if (!preferred) return true;
     const key = photoDedupeKey(preferred);
     if (seen.has(key)) return true;
     seen.add(key);

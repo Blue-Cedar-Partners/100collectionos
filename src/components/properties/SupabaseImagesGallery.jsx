@@ -22,19 +22,15 @@ import AiPhotoPullButton from "./AiPhotoPullButton";
 import PasteHtmlButton from "./PasteHtmlButton";
 import { syncPropertyGalleryImages } from "@/lib/syncPropertyGalleryImages";
 import {
-  buildAltTextMap,
   getGalleryAlt,
+  isGenericAlt,
   normalizeAltTexts,
   resolveSavedAlt,
 } from "@/hooks/usePropertyAltTexts";
 
-function altsForGallery(images, photoUrls, photoAltTexts) {
+function altsForGallery(images, photoUrls, photoAltTexts, propertyName = "") {
   const gallery = Array.isArray(images) ? images : [];
   const alts = normalizeAltTexts(photoAltTexts);
-  const map = buildAltTextMap(
-    Array.isArray(photoUrls) && photoUrls.length ? photoUrls : gallery,
-    alts
-  );
   return gallery.map((url, i) =>
     resolveSavedAlt({
       url,
@@ -43,7 +39,9 @@ function altsForGallery(images, photoUrls, photoAltTexts) {
       photoUrls,
       photoAltTexts: alts,
       localAlts: [],
-    }) || (map.has(url) ? map.get(url) : "") || ""
+      propertyName,
+      rejectGeneric: true,
+    })
   );
 }
 
@@ -69,7 +67,7 @@ export default function SupabaseImagesGallery({
   const queryClient = useQueryClient();
   const [localImages, setLocalImages] = useState(propImages);
   const [localAlts, setLocalAlts] = useState(() =>
-    altsForGallery(propImages, photoUrls, photoAltTexts)
+    altsForGallery(propImages, photoUrls, photoAltTexts, propertyName)
   );
   const [linkedSbId, setLinkedSbId] = useState(supabasePropertyId || null);
   const [addOpen, setAddOpen] = useState(false);
@@ -101,8 +99,8 @@ export default function SupabaseImagesGallery({
   // Sync local state when the prop changes (after Supabase update resolves)
   useEffect(() => {
     setLocalImages(propImages);
-    setLocalAlts(altsForGallery(propImages, photoUrls, photoAltTexts));
-  }, [propImages, photoUrls, photoAltTexts]);
+    setLocalAlts(altsForGallery(propImages, photoUrls, photoAltTexts, propertyName));
+  }, [propImages, photoUrls, photoAltTexts, propertyName]);
 
   useEffect(() => {
     setLinkedSbId(supabasePropertyId || null);
@@ -144,14 +142,18 @@ export default function SupabaseImagesGallery({
           photo_urls: newImages,
           photo_alt_texts: aligned,
         });
-        const cmsId = `base44:${propertyId}`;
-        await cms.update("properties", cmsId, {
+        const cmsPatch = {
           images: newImages,
           photo_urls: newImages,
           photo_alt_texts: aligned,
           property_image: newImages[0] || null,
           photo_count: String(newImages.length),
-        }).catch(() => {});
+        };
+        await cms.update("properties", `base44:${propertyId}`, cmsPatch).catch(() => {});
+        const sbId = result.supabasePropertyId || linkedSbId || supabasePropertyId;
+        if (sbId) {
+          await cms.update("properties", `supabase:${sbId}`, cmsPatch).catch(() => {});
+        }
         setLocalAlts(aligned);
       }
       invalidatePropertyQueries();
@@ -192,6 +194,8 @@ export default function SupabaseImagesGallery({
       photoUrls,
       photoAltTexts,
       localAlts,
+      propertyName,
+      rejectGeneric: true,
     });
     setAltEdit({
       index,
@@ -214,13 +218,18 @@ export default function SupabaseImagesGallery({
           photo_urls: localImages,
           photo_alt_texts: nextAlts,
         });
-        await cms.update("properties", `base44:${propertyId}`, {
+        const cmsPatch = {
           images: localImages,
           photo_urls: localImages,
           photo_alt_texts: nextAlts,
           property_image: localImages[0] || null,
           photo_count: String(localImages.length),
-        }).catch(() => {});
+        };
+        await cms.update("properties", `base44:${propertyId}`, cmsPatch).catch(() => {});
+        const sbId = linkedSbId || supabasePropertyId;
+        if (sbId) {
+          await cms.update("properties", `supabase:${sbId}`, cmsPatch).catch(() => {});
+        }
       }
       invalidatePropertyQueries();
       setAltEdit(null);
@@ -415,9 +424,18 @@ export default function SupabaseImagesGallery({
       ) : (
         <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">
           {localImages.map((url, index) => {
-            const savedAlt = String(localAlts[index] || "").trim();
+            const savedAlt = resolveSavedAlt({
+              url,
+              index,
+              galleryUrls: localImages,
+              photoUrls,
+              photoAltTexts,
+              localAlts,
+              propertyName,
+              rejectGeneric: true,
+            });
             const alt = savedAlt || getGalleryAlt(altTextMap, url, index, propertyName);
-            const hasCustomAlt = Boolean(savedAlt);
+            const hasCustomAlt = Boolean(savedAlt) && !isGenericAlt(savedAlt, propertyName);
             return (
               <div
                 key={index}

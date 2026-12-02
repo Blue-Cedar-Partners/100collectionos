@@ -1,6 +1,7 @@
 import { base44 } from "@/api/base44Client";
 import { cleanScrapedPlainText } from "@/lib/cleanScrapedText";
 import {
+  dedupeListingPhotoUrls,
   discoverListingPhotos,
   preferListingPhotoUrl,
   unwrapFunctionPayload,
@@ -120,7 +121,9 @@ export async function scrapeListingForImport(listingUrl) {
   // Always enrich photos with Guesty-aware discovery (deduped + displayable URLs).
   try {
     const candidates = await discoverListingPhotos(url);
-    const discovered = candidates.map((c) => preferListingPhotoUrl(c.url || c)).filter(Boolean);
+    const discovered = dedupeListingPhotoUrls(
+      candidates.map((c) => preferListingPhotoUrl(c.url || c)).filter(Boolean)
+    );
     if (discovered.length > (scraped.photo_urls?.length || 0)) {
       scraped.photo_urls = discovered;
       scraped.photo_confidence = candidates.map((c) => ({
@@ -129,11 +132,11 @@ export async function scrapeListingForImport(listingUrl) {
         slug_match: Boolean(c.slug_match),
       }));
     } else if (Array.isArray(scraped.photo_urls)) {
-      scraped.photo_urls = scraped.photo_urls.map(preferListingPhotoUrl).filter(Boolean);
+      scraped.photo_urls = dedupeListingPhotoUrls(scraped.photo_urls);
     }
   } catch {
     if (Array.isArray(scraped.photo_urls)) {
-      scraped.photo_urls = scraped.photo_urls.map(preferListingPhotoUrl).filter(Boolean);
+      scraped.photo_urls = dedupeListingPhotoUrls(scraped.photo_urls);
     }
   }
 

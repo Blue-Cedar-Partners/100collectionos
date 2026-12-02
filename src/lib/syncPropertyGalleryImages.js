@@ -1,5 +1,6 @@
 import { base44 } from "@/api/base44Client";
 import { cms } from "@/lib/cms";
+import { dedupeListingPhotoUrls } from "@/lib/discoverListingPhotos";
 
 /**
  * Keep Property.photo_urls, propertiesbase44.images, and cms.properties
@@ -9,16 +10,7 @@ import { cms } from "@/lib/cms";
  */
 
 export function normalizeGalleryUrls(images) {
-  if (!Array.isArray(images)) return [];
-  const seen = new Set();
-  const out = [];
-  for (const item of images) {
-    const url = String(item || "").trim();
-    if (!url || seen.has(url)) continue;
-    seen.add(url);
-    out.push(url);
-  }
-  return out;
+  return dedupeListingPhotoUrls(images);
 }
 
 function validSbId(id) {

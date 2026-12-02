@@ -293,6 +293,8 @@ export default function PortalDashboard() {
                   <PropertyThumbnail
                     listingUrl={prop.listing_url}
                     fallbackUrl={prop.photo_urls?.[0]}
+                    propertyName={prop.property_name || "Property"}
+                    photoAltTexts={prop.photo_alt_texts}
                     icon={Building2}
                     className="w-12 h-10 rounded-lg flex-shrink-0"
                   />

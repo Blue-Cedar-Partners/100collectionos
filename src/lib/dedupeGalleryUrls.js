@@ -1,7 +1,14 @@
 /**
  * Collapse gallery URLs that are the same photo at different sizes/encodings.
  * Keeps the first-seen stem's best URL (largest WordPress derivative preferred).
+ * Guesty thumbs (t_default_thumb) collapse onto the full-size asset id.
  */
+
+import {
+  isThumbnailListingPhoto,
+  listingPhotoDedupeKey,
+  preferListingPhotoUrl,
+} from "@/lib/discoverListingPhotos";
 
 function normalizeUrl(url) {
   return String(url || "")
@@ -73,10 +80,14 @@ export function dedupeGalleryUrls(urls) {
   const order = [];
 
   for (const raw of urls) {
-    const url = normalizeUrl(raw);
-    if (!url || !/^https?:\/\//i.test(url)) continue;
+    if (isThumbnailListingPhoto(raw)) continue;
+    const preferred = preferListingPhotoUrl(raw);
+    const url = normalizeUrl(preferred || raw);
+    if (!url || !/^https?:\/\//i.test(url) || isThumbnailListingPhoto(url)) continue;
     const parts = fileParts(url);
-    const key = stemKey(parts, url);
+    const key = /assets\.guesty\.com/i.test(url)
+      ? listingPhotoDedupeKey(url)
+      : stemKey(parts, url);
     const prev = bestByStem.get(key);
     if (!prev) {
       bestByStem.set(key, { url, parts });

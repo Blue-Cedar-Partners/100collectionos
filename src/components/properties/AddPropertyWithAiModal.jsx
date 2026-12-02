@@ -8,6 +8,7 @@ import { Loader2, Sparkles, Wand2, ImageOff } from "lucide-react";
 import { base44 } from "@/api/base44Client";
 import { useToast } from "@/components/ui/use-toast";
 import { cleanScrapedPlainText } from "@/lib/cleanScrapedText";
+import { dedupeListingPhotoUrls } from "@/lib/discoverListingPhotos";
 import { splitBathrooms } from "@/lib/splitBathrooms";
 
 // Property types accepted by the propertiesbase44 house_type column
@@ -77,10 +78,7 @@ function friendlyNetError(err, fallback) {
 }
 
 function normalizePhotos(list) {
-  return (Array.isArray(list) ? list : [])
-    .map((u) => String(u || "").trim())
-    .filter(Boolean)
-    .slice(0, MAX_PHOTOS);
+  return dedupeListingPhotoUrls(list).slice(0, MAX_PHOTOS);
 }
 
 export default function AddPropertyWithAiModal({ open, onOpenChange, partners = [], onCreated, presetPartnerId }) {

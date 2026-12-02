@@ -46,20 +46,38 @@ function isJunkListingPhoto(url) {
   return BAD_PHOTO_SUBSTRINGS.some((s) => lower.includes(s));
 }
 
+/** Skip Guesty/CDN thumbnails — import full-size assets only. */
+export function isThumbnailListingPhoto(url) {
+  const lower = String(url || "").toLowerCase();
+  if (!lower) return false;
+  if (/\/t_default_thumb(?:\/|$)/i.test(lower)) return true;
+  if (/\/t_[^/]*thumb[^/]*(?:\/|$)/i.test(lower)) return true;
+  if (/\/thumbnail_/i.test(lower)) return true;
+  if (/[-_]thumb(?:nail)?(?=[./?]|$)/i.test(lower)) return true;
+  // Tiny WordPress crops (keep larger derivatives / originals)
+  if (/-\d{2,3}x\d{2,3}\.(?:jpe?g|png|webp|gif|avif)(?:\?|$)/i.test(lower)) {
+    const m = lower.match(/-(\d{2,3})x(\d{2,3})\./i);
+    if (m && Number(m[1]) <= 400 && Number(m[2]) <= 400) return true;
+  }
+  return false;
+}
+
 /**
  * Prefer large Guesty assets that browsers can display.
  * Raw Guesty paths without a Cloudinary transform often return
  * Content-Type: application/octet-stream, which <img> will not render.
  * Keep / add w_1600,c_limit,q_auto,f_auto so the CDN serves image/jpeg.
+ * Thumbnail URLs are rejected upstream — this only upgrades full-size paths.
  */
 export function preferListingPhotoUrl(url) {
   let next = String(url || "").trim();
   if (!next) return "";
+  if (isThumbnailListingPhoto(next)) return "";
   if (/assets\.guesty\.com/i.test(next)) {
     next = next.split("?")[0];
-    if (/\/image\/upload\/w_[^/]+\//i.test(next)) {
+    if (/\/image\/upload\/(?:[^/]+_[^/,]+(?:,[^/]+)*)\//i.test(next)) {
       next = next.replace(
-        /\/image\/upload\/w_[^/]+\//i,
+        /\/image\/upload\/(?:[^/]+_[^/,]+(?:,[^/]+)*)\//i,
         "/image/upload/w_1600,c_limit,q_auto,f_auto/"
       );
     } else if (
@@ -78,14 +96,31 @@ export function preferListingPhotoUrl(url) {
   return next.split("?")[0];
 }
 
-/** Stable key for collapsing Guesty width transforms + WP size suffixes. */
+/** Stable key for collapsing Guesty transforms/thumbs + WP size suffixes. */
 export function listingPhotoDedupeKey(url) {
-  let key = String(url || "").trim().split("?")[0].toLowerCase();
-  if (/assets\.guesty\.com/i.test(key)) {
-    key = key.replace(/\/image\/upload\/(?:w_[^/]+\/)?/i, "/image/upload/");
+  const raw = String(url || "").trim().split("?")[0];
+  if (!raw) return "";
+  try {
+    const u = new URL(raw.replace(/^http:\/\//i, "https://"));
+    if (/assets\.guesty\.com/i.test(u.host)) {
+      const parts = u.pathname.split("/").filter(Boolean);
+      const last = (parts[parts.length - 1] || "").toLowerCase();
+      // Guesty public ids are unique per photo; thumbs share the same id.
+      if (last) return `guesty:${last}`;
+    }
+    let key = `${u.origin}${u.pathname}`.toLowerCase();
+    key = key.replace(/-\d+x\d+(\.[a-z0-9]+)$/i, "$1");
+    return key;
+  } catch {
+    return raw.toLowerCase().replace(/-\d+x\d+(\.[a-z0-9]+)$/i, "$1");
   }
-  key = key.replace(/-\d+x\d+(\.[a-z0-9]+)$/i, "$1");
-  return key;
+}
+
+/** Prefer displayable URLs and drop Guesty/WP duplicates. */
+export function dedupeListingPhotoUrls(urls) {
+  return normalizeCandidates(
+    (Array.isArray(urls) ? urls : []).map((url) => ({ url }))
+  ).map((c) => c.url);
 }
 
 function prefersLightScrape(listingUrl) {
@@ -116,8 +151,10 @@ function normalizeCandidates(rawList) {
   const seen = new Set();
   const out = [];
   for (const c of rawList || []) {
-    const url = preferListingPhotoUrl(c?.url || c);
-    if (!url || isJunkListingPhoto(url)) continue;
+    const raw = c?.url || c;
+    if (isThumbnailListingPhoto(raw) || isJunkListingPhoto(raw)) continue;
+    const url = preferListingPhotoUrl(raw);
+    if (!url || isJunkListingPhoto(url) || isThumbnailListingPhoto(url)) continue;
     const key = listingPhotoDedupeKey(url);
     if (seen.has(key)) continue;
     seen.add(key);

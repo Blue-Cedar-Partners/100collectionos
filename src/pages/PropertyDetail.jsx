@@ -8,7 +8,7 @@ import { createPageUrl } from "@/utils";
 import {
   ArrowLeft, MapPin, Bed, Bath, Users as UsersIcon, ExternalLink, Link as LinkIcon, Check, X, Archive, RotateCcw, Sparkles
 } from "lucide-react";
-import { usePropertyAltTexts, buildAltTextMap, getGalleryAlt } from "@/hooks/usePropertyAltTexts";
+import { usePropertyAltTexts, buildAltTextMap, getGalleryAlt, resolveSavedAlt } from "@/hooks/usePropertyAltTexts";
 import { useToast } from "@/components/ui/use-toast";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -565,6 +565,7 @@ export default function PropertyDetail() {
     autoEnsure: true,
     photoUrls: baseProperty?.photo_urls,
     photoAltTexts: baseProperty?.photo_alt_texts,
+    propertyName: baseProperty?.property_name || "",
   });
   const resolvedPhotoAltTexts = useMemo(() => {
     if (Array.isArray(fetchedAltTexts) && fetchedAltTexts.some((a) => String(a || "").trim())) {
@@ -922,7 +923,20 @@ export default function PropertyDetail() {
           <ArrowLeft className="w-4 h-4" />
         </Button>
         {heroImage && (
-          <img src={getImageUrl(heroImage, "thumb")} alt={getGalleryAlt(altTextMap, heroImage, 0, property.property_name)} className="w-16 h-16 rounded-lg object-cover border border-gray-100 shrink-0" />
+          <img
+            src={getImageUrl(heroImage, "thumb")}
+            alt={
+              resolveSavedAlt({
+                url: heroImage,
+                index: 0,
+                galleryUrls: [heroImage],
+                photoUrls: baseProperty?.photo_urls,
+                photoAltTexts: resolvedPhotoAltTexts,
+                propertyName: property.property_name,
+              }) || getGalleryAlt(altTextMap, heroImage, 0, property.property_name)
+            }
+            className="w-16 h-16 rounded-lg object-cover border border-gray-100 shrink-0"
+          />
         )}
         <div className="flex-1">
           <div className="flex items-center gap-3">
