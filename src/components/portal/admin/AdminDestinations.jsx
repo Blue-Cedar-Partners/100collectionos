@@ -13,6 +13,7 @@ import {
   MapPin, ExternalLink, Loader2, RefreshCw, X, Link2, LocateFixed,
   ChevronDown, ChevronRight, Image as ImageIcon, FileText, Search, Save, Video,
 } from "lucide-react";
+import SeoCharCount, { SEO_DESCRIPTION_LIMIT, SEO_TITLE_LIMIT } from "@/components/admin/SeoCharCount";
 
 const PUBLIC_SITE = "https://theonehundredcollection.com";
 
@@ -62,10 +63,20 @@ function DestinationImage({ url, label, alt }) {
   );
 }
 
-function EditableField({ label, value, onChange, multiline = false, placeholder = "" }) {
+function EditableField({ label, value, onChange, multiline = false, placeholder = "", charLimit = null }) {
+  const labelNode = (
+    <Label className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">{label}</Label>
+  );
   return (
     <div className="space-y-1">
-      <Label className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">{label}</Label>
+      {charLimit != null ? (
+        <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
+          {labelNode}
+          <SeoCharCount value={value} limit={charLimit} />
+        </div>
+      ) : (
+        labelNode
+      )}
       {multiline ? (
         <Textarea
           value={value || ""}
@@ -340,11 +351,17 @@ function DestinationContentPanel({ destination, linkedPartners = [] }) {
           <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-slate-500">
             <Search className="w-3.5 h-3.5" /> SEO meta
           </div>
-          <EditableField label="SEO title" value={form.seo_title} onChange={set("seo_title")} />
+          <EditableField
+            label="SEO title"
+            value={form.seo_title}
+            onChange={set("seo_title")}
+            charLimit={SEO_TITLE_LIMIT}
+          />
           <EditableField
             label="SEO description"
             value={form.seo_description}
             onChange={set("seo_description")}
+            charLimit={SEO_DESCRIPTION_LIMIT}
             multiline
           />
         </div>

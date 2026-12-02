@@ -27,6 +27,7 @@ import RewritePropertyTextDialog from "../components/properties/RewritePropertyT
 import { parsePropDescription, resolvePropertyAmenities } from "@/lib/parsePropDescription";
 import { format } from "date-fns";
 import { useMemo } from "react";
+import SeoCharCount, { SEO_DESCRIPTION_LIMIT, SEO_TITLE_LIMIT } from "@/components/admin/SeoCharCount";
 
 /** Street address editor with geocode status — used on admin Property Detail. */
 function AddressGeocodeField({ value, latitude, longitude, saving, onSave }) {
@@ -118,7 +119,7 @@ function AddressGeocodeField({ value, latitude, longitude, saving, onSave }) {
 }
 
 // Inline editable field component
-function EditableField({ label, value, onSave, type = "text", options = null, multiline = false, rows = 6, className = "", placeholder = "" }) {
+function EditableField({ label, value, onSave, type = "text", options = null, multiline = false, rows = 6, className = "", placeholder = "", charLimit = null }) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(value ?? "");
 
@@ -126,11 +127,24 @@ function EditableField({ label, value, onSave, type = "text", options = null, mu
   const cancel = () => setEditing(false);
   const save = () => { onSave(draft === "" ? null : draft); setEditing(false); };
   const emptyDisplay = placeholder || "—";
+  const counted = editing ? draft : value;
+
+  const labelRow = (marginClass) => {
+    if (charLimit == null) {
+      return label ? <p className={`text-xs text-gray-500 ${marginClass}`}>{label}</p> : null;
+    }
+    return (
+      <div className={`flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 ${marginClass}`}>
+        {label ? <p className="text-xs text-gray-500">{label}</p> : <span />}
+        <SeoCharCount value={counted} limit={charLimit} />
+      </div>
+    );
+  };
 
   if (editing) {
     return (
       <div className={className}>
-        {label && <p className="text-xs text-gray-500 mb-1">{label}</p>}
+        {labelRow("mb-1")}
         {multiline ? (
           <div className="space-y-1">
             <Textarea
@@ -183,7 +197,7 @@ function EditableField({ label, value, onSave, type = "text", options = null, mu
 
   return (
     <div className={`group cursor-pointer ${className}`} onClick={start}>
-      {label && <p className="text-xs text-gray-500 mb-0.5">{label}</p>}
+      {labelRow("mb-0.5")}
       <p className={`text-sm font-medium mt-0.5 border-b border-transparent group-hover:border-dashed group-hover:border-gray-300 transition-all ${value ? "text-gray-900" : "text-gray-300 italic"} ${multiline ? "whitespace-pre-wrap" : ""}`}>
         {options ? (options.find(o => o.value === value)?.label ?? value ?? "—") : (value || emptyDisplay)}
       </p>
@@ -1158,6 +1172,7 @@ export default function PropertyDetail() {
               label="SEO title"
               value={typeof property.seo_title === "string" ? property.seo_title : null}
               onSave={save("seo_title")}
+              charLimit={SEO_TITLE_LIMIT}
               placeholder={`${property.property_name || property.name || "Property"} | ${(property.market || property.destination || "Destination").toString()} Vacation Rental | The 100 Collection™`}
             />
             <p className="text-[11px] text-gray-400 -mt-2">
@@ -1167,6 +1182,7 @@ export default function PropertyDetail() {
               label="SEO description"
               value={typeof property.seo_description === "string" ? property.seo_description : null}
               onSave={save("seo_description")}
+              charLimit={SEO_DESCRIPTION_LIMIT}
               multiline
               rows={3}
               placeholder={excerptValue || "Defaults to the property excerpt"}
