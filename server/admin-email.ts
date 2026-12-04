@@ -65,7 +65,10 @@ export function buildAdminEmail(body: Record<string, any> = {}) {
         </tr>`).join('');
 
     const contextHtml = contextBlock
-      ? `<p style="margin:0 0 20px;color:#475569;font-size:15px;line-height:1.7;">${escapeHtml(contextBlock)}</p>`
+      ? `<p style="margin:0 0 20px;color:#475569;font-size:15px;line-height:1.7;">${escapeHtml(contextBlock).replace(/\r\n/g, '\n').replace(/\n/g, '<br>')}</p>`
+      : '';
+    const subheadlineHtml = subheadline
+      ? `<p style="margin:0 0 20px;color:#475569;font-size:16px;line-height:1.6;">${escapeHtml(subheadline)}</p>`
       : '';
 
     const rowsHtml = rows
@@ -154,7 +157,7 @@ ${heroHtml}
 <tr><td style="padding:0 40px 40px;color:#0D1B2A;">
 ${tagHtml}
 <h1 style="margin:0 0 12px;font-family:'Cormorant Garamond',Georgia,serif;font-size:32px;font-weight:500;color:#0D1B2A;line-height:1.25;">${escapeHtml(headline)}</h1>
-<p style="margin:0 0 20px;color:#475569;font-size:16px;line-height:1.6;">${escapeHtml(subheadline)}</p>
+${subheadlineHtml}
 ${contextHtml}
 ${rowsHtml}
 ${sectionsHtml}
