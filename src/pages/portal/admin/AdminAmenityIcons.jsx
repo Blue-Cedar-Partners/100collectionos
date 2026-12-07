@@ -1,14 +1,9 @@
 import React, { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import * as LucideIcons from "lucide-react";
 import { Plus, Pencil, Trash2, RefreshCw, Check, X } from "lucide-react";
 import { AMENITY_ICON_OPTIONS, manageAmenityIcons } from "@/lib/amenityIcons";
+import AmenityIconPicker, { IconPreview } from "@/components/admin/AmenityIconPicker";
 import { useToast } from "@/components/ui/use-toast";
-
-function IconPreview({ name, className = "w-4 h-4" }) {
-  const Comp = LucideIcons[name] || LucideIcons.Check;
-  return <Comp className={className} />;
-}
 
 const emptyForm = {
   id: "",
@@ -175,7 +170,7 @@ export default function AdminAmenityIcons() {
               <X className="w-4 h-4" />
             </button>
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
             <label className="text-xs text-slate-500 space-y-1.5">
               <span>Match text</span>
               <input
@@ -195,23 +190,6 @@ export default function AdminAmenityIcons() {
               />
             </label>
             <label className="text-xs text-slate-500 space-y-1.5">
-              <span>Icon</span>
-              <div className="flex items-center gap-2">
-                <select
-                  value={form.icon_key}
-                  onChange={(e) => setForm((f) => ({ ...f, icon_key: e.target.value }))}
-                  className="flex-1 border border-slate-200 rounded-lg px-3 py-2 text-sm"
-                >
-                  {allowed.map((key) => (
-                    <option key={key} value={key}>{key}</option>
-                  ))}
-                </select>
-                <span className="w-9 h-9 rounded-lg border border-slate-200 flex items-center justify-center text-[#C8A62C]">
-                  <IconPreview name={form.icon_key} className="w-4 h-4" />
-                </span>
-              </div>
-            </label>
-            <label className="text-xs text-slate-500 space-y-1.5">
               <span>Sort order</span>
               <input
                 type="number"
@@ -220,6 +198,14 @@ export default function AdminAmenityIcons() {
                 className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm"
               />
             </label>
+            <div className="sm:col-span-2 lg:col-span-3 text-xs text-slate-500 space-y-1.5">
+              <span className="block">Icon</span>
+              <AmenityIconPicker
+                value={form.icon_key}
+                options={allowed}
+                onChange={(icon_key) => setForm((f) => ({ ...f, icon_key }))}
+              />
+            </div>
           </div>
           <div className="mt-4 flex items-center justify-between">
             <label className="inline-flex items-center gap-2 text-sm text-slate-600">
