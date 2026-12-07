@@ -90,6 +90,61 @@ export async function listCmsProperties(
   return dedupeCmsProperties(res?.items || []);
 }
 
+/** Normalize partner names for tolerant joins (whitespace / punctuation). */
+export function normalizePartnerKey(name) {
+  return String(name || "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "");
+}
+
+/**
+ * Portal "Active" property — cms.properties SoT.
+ * Matches the Properties page: status active and not archived.
+ */
+export function isCmsPropertyActive(property) {
+  if (!property) return false;
+  if (property.archived_at) return false;
+  return String(property.status || "").toLowerCase() === "active";
+}
+
+/**
+ * Build partner → active property counts from cms.properties rows.
+ * Prefer partner_id, with partner_name / normalized-name fallbacks for UI lookup.
+ */
+export function buildActiveCountByPartner(rows = []) {
+  const byId = Object.create(null);
+  const byName = Object.create(null);
+  const byNorm = Object.create(null);
+
+  for (const row of rows) {
+    if (!isCmsPropertyActive(row)) continue;
+    if (row.partner_id) {
+      const id = String(row.partner_id);
+      byId[id] = (byId[id] || 0) + 1;
+    }
+    if (row.partner_name) {
+      const name = String(row.partner_name);
+      byName[name] = (byName[name] || 0) + 1;
+      const norm = normalizePartnerKey(name);
+      if (norm) byNorm[norm] = (byNorm[norm] || 0) + 1;
+    }
+  }
+
+  return { byId, byName, byNorm };
+}
+
+/** Resolve an active count for a partner row (id and/or name). */
+export function getActiveCountForPartner(counts, partner) {
+  if (!counts || !partner) return 0;
+  const id = partner.base44_partner_id || partner.partner_id || partner.id;
+  if (id && counts.byId[String(id)]) return counts.byId[String(id)];
+  const name = partner.partner_name || partner.company_name;
+  if (name && counts.byName[name]) return counts.byName[name];
+  const norm = normalizePartnerKey(name);
+  if (norm && counts.byNorm[norm]) return counts.byNorm[norm];
+  return 0;
+}
+
 export async function getCmsProperty(ids) {
   const { cms } = await import("@/lib/cms");
   const candidates = (Array.isArray(ids) ? ids : [ids]).filter(Boolean);

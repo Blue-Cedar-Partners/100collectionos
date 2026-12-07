@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { sb } from "@/lib/supabase";
 import { base44 } from "@/api/base44Client";
-import { fetchAllProperties } from "@/lib/fetchAllProperties";
+import { isCmsPropertyActive, listCmsProperties } from "@/lib/cmsProperty";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import PortalLayout from "../../../components/portal/PortalLayout";
 import LinkPropertiesModal from "../../../components/portal/LinkPropertiesModal";
@@ -36,8 +36,8 @@ export default function AdminPartners({ embedded = false }) {
   });
 
   const { data: allProperties = [] } = useQuery({
-    queryKey: ["all-properties-partners"],
-    queryFn: () => fetchAllProperties(),
+    queryKey: ["cms-properties"],
+    queryFn: () => listCmsProperties(null, null, 5000, { lite: true }),
   });
 
   // Build partner map from partner-role users first
@@ -69,9 +69,14 @@ export default function AdminPartners({ embedded = false }) {
     else partnerMap[key].pending++;
   });
 
-  // Count linked properties per partner
-  allProperties.forEach(p => {
-    const key = p.partner_email || allUsers.find(u => u.id === p.partner_id)?.email;
+  // Count linked active CMS properties per partner
+  allProperties.forEach((p) => {
+    if (!isCmsPropertyActive(p)) return;
+    const key =
+      p.partner_email ||
+      allUsers.find((u) => u.id === p.partner_id)?.email ||
+      partnerEntities.find((pe) => pe.id === p.partner_id || pe.partner_name === p.partner_name)
+        ?.primary_contact_email;
     if (key && partnerMap[key]) partnerMap[key].linkedProperties++;
   });
 

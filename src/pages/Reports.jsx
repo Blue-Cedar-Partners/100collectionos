@@ -1,6 +1,6 @@
 import React from "react";
 import { base44 } from "@/api/base44Client";
-import { fetchAllProperties } from "@/lib/fetchAllProperties";
+import { listCmsProperties } from "@/lib/cmsProperty";
 import { useQuery } from "@tanstack/react-query";
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell } from "recharts";
 import LoadingGrid from "../components/shared/LoadingGrid";
@@ -13,8 +13,8 @@ export default function Reports() {
     queryFn: () => base44.entities.Partner.list("-created_date", 500),
   });
   const { data: properties = [] } = useQuery({
-    queryKey: ["properties"],
-    queryFn: () => fetchAllProperties(),
+    queryKey: ["cms-properties"],
+    queryFn: () => listCmsProperties(null, null, 5000, { lite: true }),
   });
   const { data: billing = [] } = useQuery({
     queryKey: ["billing"],
@@ -41,9 +41,12 @@ export default function Reports() {
     name: name.charAt(0).toUpperCase() + name.slice(1), value
   }));
 
-  // Properties by market
+  // Properties by market (cms.properties SoT)
   const marketCounts = {};
-  properties.forEach(p => { if (p.market) marketCounts[p.market] = (marketCounts[p.market] || 0) + 1; });
+  properties.forEach((p) => {
+    const market = p.market || p.destination;
+    if (market) marketCounts[market] = (marketCounts[market] || 0) + 1;
+  });
   const marketData = Object.entries(marketCounts).map(([name, value]) => ({ name, value }));
 
   // Tasks by status

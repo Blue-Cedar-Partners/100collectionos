@@ -175,108 +175,66 @@ export default function PartnerDetail() {
   const { data: properties = [] } = useQuery({
     queryKey: ["partner-properties", partnerId, partnerName, confirmedBase44Id],
     queryFn: async () => {
-      // Neon cms.properties is the content SoT. Base44 Property ids remain for
-      // license linking / navigation; CMS overlays beds/market/copy/status.
+      // Neon cms.properties is the membership SoT. Base44 Property is only used
+      // for navigation / license-link ids when a twin exists.
+      const { listCmsProperties, dedupeCmsProperties } = await import("@/lib/cmsProperty");
+      const [byPartnerId, byPartnerName] = await Promise.all([
+        confirmedBase44Id
+          ? listCmsProperties({ partner_id: confirmedBase44Id }, null, 1000, { lite: true })
+          : Promise.resolve([]),
+        partnerName
+          ? listCmsProperties({ partner_name: partnerName }, null, 1000, { lite: true })
+          : Promise.resolve([]),
+      ]);
+      const cmsRows = dedupeCmsProperties([...byPartnerId, ...byPartnerName]);
+
       let b44Rows = [];
-      if (confirmedBase44Id) {
-        b44Rows = await base44.entities.Property.filter({ partner_id: confirmedBase44Id });
-      } else if (partnerName) {
-        b44Rows = await base44.entities.Property.filter({ partner_name: partnerName });
+      try {
+        if (confirmedBase44Id) {
+          b44Rows = await base44.entities.Property.filter({ partner_id: confirmedBase44Id });
+        } else if (partnerName) {
+          b44Rows = await base44.entities.Property.filter({ partner_name: partnerName });
+        }
+      } catch {
+        b44Rows = [];
       }
+
       const norm = (u) => (u ? String(u).replace(/\/+$/, "").split("?")[0].split("#")[0] : "");
-      const b44Urls = new Set();
+      const b44ById = new Map();
+      const b44ByUrl = new Map();
       for (const p of b44Rows) {
-        if (p.listing_url) b44Urls.add(norm(p.listing_url));
-        if (p.vrm_url && p.vrm_url !== p.listing_url) b44Urls.add(norm(p.vrm_url));
-      }
-
-      const { listCmsProperties } = await import("@/lib/cmsProperty");
-      const cmsRows = partnerName
-        ? await listCmsProperties({ partner_name: partnerName }, null, 1000, { lite: true })
-        : [];
-      const cmsByUrl = new Map();
-      const cmsByB44 = new Map();
-      for (const r of cmsRows) {
-        if (r.vrm_url) cmsByUrl.set(norm(r.vrm_url), r);
-        if (r.listing_url) cmsByUrl.set(norm(r.listing_url), r);
-        if (r.url) cmsByUrl.set(norm(r.url), r);
-        if (r.base44_property_id) cmsByB44.set(String(r.base44_property_id), r);
-        if (String(r.id || "").startsWith("base44:")) {
-          cmsByB44.set(String(r.id).replace(/^base44:/, ""), r);
+        if (p?.id) b44ById.set(String(p.id), p);
+        for (const u of [p.listing_url, p.vrm_url].filter(Boolean).map(norm)) {
+          if (u && !b44ByUrl.has(u)) b44ByUrl.set(u, p);
         }
       }
 
-      const OVERLAY = [
-        "market", "destination", "property_type", "house_type", "bedrooms", "bathrooms",
-        "sleeps", "occupancy", "address", "onboarding_status", "photography_status",
-        "launch_date", "seo_title", "seo_description", "status",
-      ];
-      const mergedRows = b44Rows.map((p) => {
-        const cms =
-          cmsByB44.get(String(p.id)) ||
-          (p.listing_url && cmsByUrl.get(norm(p.listing_url))) ||
-          (p.vrm_url && cmsByUrl.get(norm(p.vrm_url))) ||
+      const combined = cmsRows.map((cms) => {
+        const b44Id =
+          cms.base44_property_id ||
+          (String(cms.id || "").startsWith("base44:")
+            ? String(cms.id).replace(/^base44:/, "")
+            : null);
+        const b44 =
+          (b44Id && b44ById.get(String(b44Id))) ||
+          (cms.listing_url && b44ByUrl.get(norm(cms.listing_url))) ||
+          (cms.vrm_url && b44ByUrl.get(norm(cms.vrm_url))) ||
+          (cms.url && b44ByUrl.get(norm(cms.url))) ||
           null;
-        if (!cms) return p;
-        const merged = { ...p };
-        for (const k of OVERLAY) {
-          if (cms[k] !== undefined && cms[k] !== null && cms[k] !== "") merged[k] = cms[k];
-        }
-        merged.cms_id = cms.id;
-        merged._supabaseRowId = cms.supabase_property_id || null;
-        if (!merged.supabase_property_id && cms.supabase_property_id) {
-          merged.supabase_property_id = String(cms.supabase_property_id);
-        }
-        return merged;
+        const displayName = cms.property_name || cms.name || b44?.property_name || "";
+        return {
+          ...cms,
+          cms_id: cms.id,
+          id: b44?.id || b44Id || cms.id,
+          b44_id: b44?.id || b44Id || null,
+          property_name: displayName,
+          name: displayName,
+          partner_id: cms.partner_id || confirmedBase44Id || b44?.partner_id || null,
+          partner_name: cms.partner_name || partnerName || b44?.partner_name || null,
+          _supabaseRowId: cms.supabase_property_id || null,
+        };
       });
 
-      // Backfill: active CMS properties for this partner with no Base44 Property yet.
-      const createdRows = [];
-      if (partnerName && confirmedBase44Id) {
-        for (const s of cmsRows) {
-          if (String(s.status || "").toLowerCase() !== "active" && s.active !== true) continue;
-          const sUrls = [s.listing_url, s.vrm_url, s.url].filter(Boolean).map(norm);
-          if (sUrls.some((u) => b44Urls.has(u))) continue;
-          if (s.base44_property_id && b44Rows.some((p) => String(p.id) === String(s.base44_property_id))) {
-            continue;
-          }
-          try {
-            const created = await base44.entities.Property.create({
-              property_name: s.property_name || s.name,
-              partner_id: confirmedBase44Id,
-              partner_name: partnerName,
-              market: s.market || s.destination || partner?.market || undefined,
-              listing_url: s.listing_url || s.url || undefined,
-              vrm_url: s.vrm_url || s.listing_url || undefined,
-              address: s.address || undefined,
-              bedrooms: s.bedrooms ?? undefined,
-              bathrooms: s.bathrooms ?? undefined,
-              sleeps: s.sleeps || s.occupancy || undefined,
-              property_type: s.property_type || s.house_type || undefined,
-              status: "active",
-              portal_visible: true,
-              onboarding_status: "not_started",
-              photography_status: "not_started",
-              supabase_property_id: s.supabase_property_id != null ? String(s.supabase_property_id) : undefined,
-            });
-            if (created?.id) {
-              createdRows.push({ ...created, cms_id: s.id });
-              // Link CMS row back to the new Base44 id when possible.
-              try {
-                const { cms } = await import("@/lib/cms");
-                await cms.update("properties", s.id, {
-                  base44_property_id: created.id,
-                });
-              } catch {}
-            }
-          } catch (e) {
-            // Non-fatal: a single failed create shouldn't hide the rest.
-          }
-        }
-      }
-
-      const combined = [...mergedRows, ...createdRows];
-      // Prefer explicit partner list order; fall back to name for unsorted rows.
       return combined.sort((a, b) => {
         const ao = a.partner_sort_order;
         const bo = b.partner_sort_order;
@@ -778,7 +736,7 @@ export default function PartnerDetail() {
             </div>
             {properties.length > 0 && (
               <div className="mt-3 pt-3 border-t border-gray-50 flex items-center justify-between">
-                <p className="text-xs text-gray-500">{properties.filter(p => p.status === "active").length} {isHomeowner ? "home" : "properties"} &times; license price</p>
+                <p className="text-xs text-gray-500">{properties.filter((p) => !p.archived_at && String(p.status || "").toLowerCase() === "active").length} {isHomeowner ? "home" : "properties"} &times; license price</p>
                 <Button
                   size="sm"
                   variant="outline"
@@ -883,7 +841,7 @@ export default function PartnerDetail() {
       <Tabs value={activeTab} onValueChange={setTab} className="space-y-4">
         <TabsList className="bg-white border border-gray-100">
           <TabsTrigger value="overview">Overview</TabsTrigger>
-          <TabsTrigger value="properties">{isHomeowner ? "Homes" : "Properties"} ({properties.filter(p => p.status === "active").length})</TabsTrigger>
+          <TabsTrigger value="properties">{isHomeowner ? "Homes" : "Properties"} ({properties.filter((p) => !p.archived_at && String(p.status || "").toLowerCase() === "active").length})</TabsTrigger>
           <TabsTrigger value="portal">Portal Management</TabsTrigger>
           <TabsTrigger value="onboarding">Onboarding</TabsTrigger>
           <TabsTrigger value="documents">Documents ({documents.length})</TabsTrigger>

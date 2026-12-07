@@ -2,7 +2,12 @@ import React, { useState, useMemo } from "react";
 import { sb } from "@/lib/supabase";
 import { base44 } from "@/api/base44Client";
 import { managePartnerDirectory } from "@/lib/partnerDirectory";
-import { fetchAllProperties } from "@/lib/fetchAllProperties";
+import {
+  buildActiveCountByPartner,
+  getActiveCountForPartner,
+  isCmsPropertyActive,
+  listCmsProperties,
+} from "@/lib/cmsProperty";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { createPageUrl } from "@/utils";
@@ -433,27 +438,22 @@ export default function Partners() {
     Object.values(stripeData).reduce((sum, s) => sum + (s.annual_spend || 0), 0),
   [stripeData]);
 
-  // Fetch all Base44 properties (same source as the Properties page) for consistent counts
-  const { data: allBase44Properties = [] } = useQuery({
-    queryKey: ["properties-b44-all"],
-    queryFn: () => fetchAllProperties(),
+  // Neon cms.properties is the source of truth for active property counts.
+  const { data: cmsProperties = [] } = useQuery({
+    queryKey: ["cms-properties"],
+    queryFn: () => listCmsProperties(null, null, 5000, { lite: true }),
     staleTime: 5 * 60 * 1000,
   });
 
-  // Build partner_name → active property count from Base44 entities (source of truth)
-  const activeCountByPartner = useMemo(() => {
-    const map = {};
-    for (const prop of allBase44Properties) {
-      if (prop.status === "active" && prop.partner_name) {
-        map[prop.partner_name] = (map[prop.partner_name] || 0) + 1;
-      }
-    }
-    return map;
-  }, [allBase44Properties]);
+  const activeCountByPartner = useMemo(
+    () => buildActiveCountByPartner(cmsProperties),
+    [cmsProperties]
+  );
 
-  const totalActiveProperties = useMemo(() =>
-    Object.values(activeCountByPartner).reduce((sum, n) => sum + n, 0),
-  [activeCountByPartner]);
+  const totalActiveProperties = useMemo(
+    () => cmsProperties.filter(isCmsPropertyActive).length,
+    [cmsProperties]
+  );
 
   const filtered = partners.filter(p => {
     const s = filters.search?.toLowerCase();
@@ -491,8 +491,8 @@ export default function Partners() {
       aVal = stripeData[emailByPartnerId[a.id]]?.property_credits ?? -1;
       bVal = stripeData[emailByPartnerId[b.id]]?.property_credits ?? -1;
     } else if (col === "active_props") {
-      aVal = activeCountByPartner[a.partner_name] || 0;
-      bVal = activeCountByPartner[b.partner_name] || 0;
+      aVal = getActiveCountForPartner(activeCountByPartner, a);
+      bVal = getActiveCountForPartner(activeCountByPartner, b);
     } else if (col === "status") {
       // Sort surfaces "live_non_renewed" partners first; ties fall back to status name.
       const rank = (s) => s === "live_non_renewed" ? 1 : 0;
@@ -871,7 +871,7 @@ export default function Partners() {
                   </TableCell>
                   <TableCell className="text-sm text-gray-600">
                     {(() => {
-                      const count = activeCountByPartner[p.partner_name] || 0;
+                      const count = getActiveCountForPartner(activeCountByPartner, p);
                       return (
                         <span className={`inline-flex items-center justify-center w-7 h-7 rounded-full text-xs font-bold ${count > 0 ? "bg-emerald-100 text-emerald-700" : "bg-gray-100 text-gray-400"}`}>
                           {count}

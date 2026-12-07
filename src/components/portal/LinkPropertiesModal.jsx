@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { base44 } from "@/api/base44Client";
-import { fetchAllProperties } from "@/lib/fetchAllProperties";
+import { cms } from "@/lib/cms";
+import { listCmsProperties } from "@/lib/cmsProperty";
 import { X, Search, CheckSquare, Square, Link2, Loader2, Edit2 } from "lucide-react";
 
 export default function LinkPropertiesModal({ partner, onClose, onEditProperty }) {
@@ -11,17 +11,18 @@ export default function LinkPropertiesModal({ partner, onClose, onEditProperty }
   const [saving, setSaving] = useState(false);
   const [done, setDone] = useState(false);
 
-  // All properties not yet linked to this partner
+  // Neon cms.properties is the source of truth for linkable inventory.
   const { data: allProperties = [], isLoading } = useQuery({
-    queryKey: ["all-properties-for-link"],
-    queryFn: () => fetchAllProperties(),
+    queryKey: ["cms-properties"],
+    queryFn: () => listCmsProperties(null, null, 5000, { lite: true }),
   });
 
   const isLinkedToPartner = (p) =>
     (partner.id && p.partner_id === partner.id) ||
+    (partner.name && p.partner_name === partner.name) ||
     (partner.email && p.partner_email === partner.email);
 
-  const unlinked = allProperties.filter(p => {
+  const unlinked = allProperties.filter((p) => {
     const notLinked = !isLinkedToPartner(p);
     const q = String(search || "").trim().toLowerCase();
     const haystack = [p.property_name, p.name, p.partner_name, p.market, p.destination]
@@ -31,10 +32,10 @@ export default function LinkPropertiesModal({ partner, onClose, onEditProperty }
     return notLinked && matchesSearch;
   });
 
-  const alreadyLinked = allProperties.filter(p => isLinkedToPartner(p));
+  const alreadyLinked = allProperties.filter((p) => isLinkedToPartner(p));
 
   const toggle = (id) => {
-    setSelected(prev => {
+    setSelected((prev) => {
       const next = new Set(prev);
       next.has(id) ? next.delete(id) : next.add(id);
       return next;
@@ -43,19 +44,19 @@ export default function LinkPropertiesModal({ partner, onClose, onEditProperty }
 
   const handleLink = async () => {
     setSaving(true);
+    const patch = {
+      ...(partner.id && { partner_id: partner.id }),
+      ...(partner.name && { partner_name: partner.name }),
+      ...(partner.email && { partner_email: partner.email }),
+    };
     await Promise.all(
-      [...selected].map(id =>
-        base44.entities.Property.update(id, {
-          ...(partner.id && { partner_id: partner.id }),
-          ...(partner.name && { partner_name: partner.name }),
-          ...(partner.email && { partner_email: partner.email }),
-        })
-      )
+      [...selected].map((id) => cms.update("properties", id, patch))
     );
     setSaving(false);
     setDone(true);
-    queryClient.invalidateQueries({ queryKey: ["all-properties-for-link"] });
+    queryClient.invalidateQueries({ queryKey: ["cms-properties"] });
     queryClient.invalidateQueries({ queryKey: ["all-submissions-partners"] });
+    queryClient.invalidateQueries({ queryKey: ["partner-properties"] });
     setTimeout(onClose, 1200);
   };
 
@@ -82,7 +83,7 @@ export default function LinkPropertiesModal({ partner, onClose, onEditProperty }
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
             <input
               value={search}
-              onChange={e => setSearch(e.target.value)}
+              onChange={(e) => setSearch(e.target.value)}
               placeholder="Search properties by name, partner, or market…"
               className="w-full pl-9 pr-4 py-2 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-[#C9A96E]/30"
             />
@@ -97,7 +98,7 @@ export default function LinkPropertiesModal({ partner, onClose, onEditProperty }
             </div>
           ) : unlinked.length === 0 ? (
             <p className="text-center text-slate-400 text-sm py-10">No unlinked properties found.</p>
-          ) : unlinked.map(p => (
+          ) : unlinked.map((p) => (
             <div
               key={p.id}
               className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl border text-left transition-all ${
@@ -115,9 +116,9 @@ export default function LinkPropertiesModal({ partner, onClose, onEditProperty }
                   : <Square className="w-4 h-4 text-slate-300 shrink-0" />
                 }
                 <div className="flex-1 min-w-0">
-                  <div className="font-medium text-sm text-[#0D1B2A] truncate">{p.property_name}</div>
+                  <div className="font-medium text-sm text-[#0D1B2A] truncate">{p.property_name || p.name}</div>
                   <div className="text-xs text-slate-400 truncate">
-                    {[p.partner_name, p.market, p.property_type].filter(Boolean).join(" · ")}
+                    {[p.partner_name, p.market || p.destination, p.property_type].filter(Boolean).join(" · ")}
                   </div>
                 </div>
               </button>
