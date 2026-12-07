@@ -85,12 +85,33 @@ export async function patchPropertyAndSyncCms(
   propertyId: string,
   patch: Record<string, any>
 ) {
+  const { asPlainObject, mergePropDescription, reviewsForSync } = await import(
+    "../src/lib/enrichedPropertyContent.js"
+  );
+  const nextPatch = { ...patch };
+  if (nextPatch.propdescription !== undefined || nextPatch.reviews !== undefined) {
+    const { rows: currentRows } = await pool.query(
+      `SELECT data FROM base44.property WHERE id = $1`,
+      [propertyId]
+    );
+    const current = currentRows[0]?.data && typeof currentRows[0].data === "object" ? currentRows[0].data : {};
+    const descriptionPatch = asPlainObject(nextPatch.propdescription);
+    if (descriptionPatch) {
+      nextPatch.propdescription = mergePropDescription(
+        asPlainObject(current.propdescription) || asPlainObject(current.internal_notes) || {},
+        descriptionPatch
+      );
+    } else {
+      delete nextPatch.propdescription;
+    }
+    if (!reviewsForSync(nextPatch)) delete nextPatch.reviews;
+  }
   const { rows } = await pool.query(
     `UPDATE base44.property
      SET data = COALESCE(data, '{}'::jsonb) || $2::jsonb, updated_date = now()
      WHERE id = $1
      RETURNING id, data`,
-    [propertyId, JSON.stringify({ ...patch, updated_date: new Date().toISOString() })]
+    [propertyId, JSON.stringify({ ...nextPatch, updated_date: new Date().toISOString() })]
   );
   if (!rows[0]) return null;
   const record = {

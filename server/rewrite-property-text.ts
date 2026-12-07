@@ -27,6 +27,16 @@ function trimStr(v: unknown, max = 4000) {
   return s.length > max ? s.slice(0, max) : s;
 }
 
+/** Prose only. Objects (including propdescription JSON) are not listing text. */
+function textField(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  if (!trimmed || trimmed === "[object Object]" || trimmed.startsWith("{") || trimmed.startsWith("[")) {
+    return null;
+  }
+  return trimmed;
+}
+
 function amenitiesList(value: unknown): string {
   if (Array.isArray(value)) {
     return value
@@ -93,7 +103,7 @@ async function loadPropertyContext(propertyId: string): Promise<PropertyContext 
     why_onehundred: (sb?.why_onehundred as string) || base?.why_onehundred || null,
     excerpt: (sb?.excerpt as string) || base?.excerpt || null,
     headline: (sb?.headline as string) || base?.headline || null,
-    text: (sb?.text as string) || base?.text || (sb?.propdescription as string) || null,
+    text: textField(sb?.text) || textField(base?.text) || textField(base?.description) || null,
     partner_name: (sb?.partner_name as string) || base?.partner_name || null,
   };
 }
@@ -278,6 +288,9 @@ export async function handleRewritePropertyText(req: any, res: any, body: any = 
   const notes = trimStr(body?.notes, 1000);
 
   try {
+    // Suggested text only. This handler does not write propdescription, reviews,
+    // amenities, or description. Callers that persist the draft must skip
+    // non-empty text unless the editor explicitly replaces it.
     const text = await generatePropertyText(ctx, { currentText, previousSuggestion, notes });
     return json(res, 200, { ok: true, text });
   } catch (e: any) {

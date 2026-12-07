@@ -5,6 +5,11 @@
  */
 import { getNeonPool, json, newId, quoteIdent } from "./neon-db.js";
 import { requireSession } from "./require-session.js";
+import {
+  asPlainObject,
+  mergePropDescription,
+  reviewsForSync,
+} from "../src/lib/enrichedPropertyContent.js";
 
 const CMS_TABLES = new Set(["destinations", "vrms", "properties"]);
 
@@ -318,7 +323,31 @@ export async function handleCmsData(req: any, res: any, body: any = {}) {
     }
 
     if (action === "update") {
-      const record = pickColumns(data, allowed);
+      const nextData = { ...(data || {}) };
+      if (table === "properties") {
+        if (nextData.propdescription !== undefined) {
+          const patch = asPlainObject(nextData.propdescription);
+          if (!patch) {
+            delete nextData.propdescription;
+          } else {
+            const idValue = String(id || "");
+            const bareId = idValue.replace(/^(base44|supabase):/, "");
+            const { rows: current } = await pool.query(
+              `SELECT propdescription FROM cms.properties
+               WHERE id = $1 OR base44_property_id = $2 OR supabase_property_id = $2
+                  OR id = 'base44:' || $2 OR id = 'supabase:' || $2
+               LIMIT 1`,
+              [idValue, bareId]
+            );
+            nextData.propdescription = mergePropDescription(
+              asPlainObject(current[0]?.propdescription) || {},
+              patch
+            );
+          }
+        }
+        if (!reviewsForSync(nextData)) delete nextData.reviews;
+      }
+      const record = pickColumns(nextData, allowed);
       delete record.id;
       if (!Object.keys(record).length) return json(res, 400, { error: "No updatable fields" });
       const idValue = String(id || "");

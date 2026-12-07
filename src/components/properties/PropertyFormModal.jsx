@@ -27,8 +27,10 @@ export default function PropertyFormModal({ open, onOpenChange, property, partne
   const handleSave = async () => {
     setSaving(true);
     const selectedPartner = partners.find(p => p.id === form.partner_id);
+    const { propdescription: _propdescription, reviews: _reviews, internal_notes, ...rest } = form;
     await onSave({
-      ...form,
+      ...rest,
+      ...(typeof internal_notes === "string" ? { internal_notes } : {}),
       partner_name: selectedPartner?.partner_name || form.partner_name,
       bedrooms: form.bedrooms ? Number(form.bedrooms) : undefined,
       bathrooms: form.bathrooms ? Number(form.bathrooms) : undefined,

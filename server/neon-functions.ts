@@ -7,6 +7,7 @@ import { handleBuildAdminEmail, handleGetEmailPreview } from "./email-preview.js
 import { handleSendResendEmail } from "./send-resend-email.js";
 import { handleCheckPropertyLinks } from "./check-property-links.js";
 import { handleSyncPropertyToSupabase } from "./sync-property-to-supabase.js";
+import { asPlainObject, parseReviewList, reviewsForSync } from "../src/lib/enrichedPropertyContent.js";
 import { randomUUID } from "node:crypto";
 
 const TABLE_SEARCH_FIELDS: Record<string, string[]> = {
@@ -171,6 +172,10 @@ function fromSupabase(row: any) {
     // internal_notes for older admin PropertyDetail parsing.
     propdescription: source.propdescription,
     internal_notes: source.propdescription,
+    reviews: (() => {
+      const list = parseReviewList(source.reviews);
+      return list.length ? list : undefined;
+    })(),
     address: source.address,
     // Prefer explicit status column; only fall back to the active boolean.
     status:
@@ -750,6 +755,17 @@ function slugifyPublic(value: unknown) {
 
 function toPropertyRecord(data: any) {
   const record = pickColumns(data, PROP_COLUMNS, PROP_ALIASES);
+  const structured =
+    asPlainObject(data?.propdescription) || asPlainObject(data?.internal_notes);
+  if (structured) {
+    record.propdescription = JSON.stringify(structured);
+  } else if (typeof data?.internal_notes === "string") {
+    // A staff note must not replace the listing JSON object.
+    delete record.propdescription;
+  }
+  const reviews = reviewsForSync(data || {});
+  if (reviews) record.reviews = JSON.stringify(reviews);
+  else delete record.reviews;
   if (data?.listing_url && !record.vrm_url) record.vrm_url = data.listing_url;
   if (data?.status !== undefined && record.active === undefined) {
     record.active = data.status === "active";

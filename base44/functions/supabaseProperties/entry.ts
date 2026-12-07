@@ -26,7 +26,12 @@ function toSupabase(data) {
   if (data.latitude !== undefined) mapped.latitude = data.latitude;
   if (data.longitude !== undefined) mapped.longitude = data.longitude;
   if (data.vrm_url !== undefined) mapped.vrm_url = data.vrm_url;
-  if (data.internal_notes !== undefined) mapped.propdescription = data.internal_notes;
+  if (data.propdescription && typeof data.propdescription === "object" && !Array.isArray(data.propdescription)) {
+    mapped.propdescription = data.propdescription;
+  } else if (data.internal_notes && typeof data.internal_notes === "object" && !Array.isArray(data.internal_notes)) {
+    mapped.propdescription = data.internal_notes;
+  }
+  if (Array.isArray(data.reviews) && data.reviews.length) mapped.reviews = data.reviews;
   if (data.partner_name !== undefined) mapped.partner_name = data.partner_name;
   if (data.partner_id !== undefined) mapped.partner_id = data.partner_id;
   if (data.portal_visible !== undefined) mapped.portal_visible = data.portal_visible;

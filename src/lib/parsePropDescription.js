@@ -20,9 +20,12 @@ export function parsePropDescription(raw) {
 /** Guest-facing listing fields from propdescription (matches the100collection.com). */
 export function listingDetailsFromPropDescription(raw) {
   const notes = parsePropDescription(raw) || {};
-  const bedrooms = Array.isArray(notes.sleepingArrangements?.bedrooms)
-    ? notes.sleepingArrangements.bedrooms
-    : [];
+  const sleeping = notes.sleepingArrangements;
+  const bedrooms = Array.isArray(sleeping)
+    ? sleeping
+    : Array.isArray(sleeping?.bedrooms)
+      ? sleeping.bedrooms
+      : [];
   return {
     notes,
     bedrooms,

@@ -3,6 +3,11 @@
  * cms.properties is the source of truth for public destination + property pages.
  */
 import { getNeonPool } from "./neon-db.js";
+import {
+  asPlainObject,
+  resolvePropDescriptionForCms,
+  reviewsForSync,
+} from "../src/lib/enrichedPropertyContent.js";
 
 /** cms.properties columns that must bind as jsonb (node-pg JS arrays are NOT jsonb). */
 const CMS_JSONB_COLUMNS = new Set([
@@ -103,6 +108,25 @@ function normalizeStatus(status: unknown, active: unknown) {
   if (active === false || active === "false") return "inactive";
   if (active === true || active === "true") return "active";
   return null;
+}
+
+/**
+ * Copy structured listing JSON and reviews onto a cms.properties patch.
+ * A plain internal_notes string never replaces an object already stored.
+ * Missing, null, and empty reviews are left untouched.
+ */
+function applyListingContentPatch(
+  patch: Record<string, unknown>,
+  source: Record<string, any>,
+  existingPropDescription: unknown
+) {
+  const resolved = resolvePropDescriptionForCms(source, existingPropDescription);
+  if (resolved !== undefined) patch.propdescription = resolved;
+  else delete patch.propdescription;
+
+  const reviews = reviewsForSync(source);
+  if (reviews) patch.reviews = reviews;
+  else delete patch.reviews;
 }
 
 /** Merge a portal/Base44/supabase property shape into cms.properties. */
@@ -248,20 +272,12 @@ export async function syncPropertyRecordToCms(
   setStr("design_style_notes", source.design_style_notes);
   setStr("designed_by", source.designed_by);
   setStr("designer_name", source.designer_name);
-  if (source.internal_notes !== undefined || source.propdescription !== undefined) {
-    const rawNotes = source.internal_notes ?? source.propdescription;
-    if (rawNotes && typeof rawNotes === "object") {
-      // propertiesbase44.propdescription is often a structured object — keep it as jsonb.
-      patch.propdescription = rawNotes;
-      patch.internal_notes =
-        asString((rawNotes as any).title) ||
-        asString((rawNotes as any).subtitle) ||
-        null;
-    } else {
-      const notes = asString(rawNotes);
-      patch.internal_notes = notes;
-      patch.propdescription = notes;
-    }
+  // Staff notes and listing JSON are different fields. A plain internal_notes
+  // string is stored on internal_notes only. propdescription is finalized
+  // after the current cms row is loaded so this string cannot replace the object.
+  if (typeof source.internal_notes === "string" && !asPlainObject(source.internal_notes)) {
+    const note = asString(source.internal_notes);
+    if (note && note !== "[object Object]") patch.internal_notes = note;
   }
 
   // Specs
@@ -417,6 +433,12 @@ export async function syncPropertyRecordToCms(
       }
     }
 
+    const { rows: targetRows } = await pool.query(
+      `SELECT propdescription FROM cms.properties WHERE id = $1 LIMIT 1`,
+      [targetId]
+    );
+    applyListingContentPatch(patch, source, targetRows[0]?.propdescription);
+
     const keys = Object.keys(patch);
     const sets = keys
       .map((k, i) =>
@@ -446,6 +468,7 @@ export async function syncPropertyRecordToCms(
 
   if (!cmsId) return { ok: false as const, reason: "no_cms_id" };
 
+  applyListingContentPatch(patch, source, null);
   const insertPatch = {
     id: cmsId,
     created_at: new Date().toISOString(),

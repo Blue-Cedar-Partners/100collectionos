@@ -1,4 +1,30 @@
 import { getNeonPool, json, newId, readBody, toSnake } from "./neon-db.js";
+import {
+  asPlainObject,
+  mergePropDescription,
+  reviewsForSync,
+} from "../src/lib/enrichedPropertyContent.js";
+
+async function preparePropertyWrite(pool: any, id: string, body: Record<string, any>) {
+  const next = { ...body };
+  const wantsDescription = Object.prototype.hasOwnProperty.call(next, "propdescription");
+  const wantsReviews = Object.prototype.hasOwnProperty.call(next, "reviews");
+  if (!wantsDescription && !wantsReviews) return next;
+
+  const { rows } = await pool.query(`SELECT data FROM base44.property WHERE id = $1`, [id]);
+  const current = rows[0]?.data && typeof rows[0].data === "object" ? rows[0].data : {};
+  const descriptionPatch = asPlainObject(next.propdescription);
+  if (descriptionPatch) {
+    next.propdescription = mergePropDescription(
+      asPlainObject(current.propdescription) || asPlainObject(current.internal_notes) || {},
+      descriptionPatch
+    );
+  } else if (wantsDescription) {
+    delete next.propdescription;
+  }
+  if (!reviewsForSync(next)) delete next.reviews;
+  return next;
+}
 
 function toRecord(row: any) {
   const data = row?.data && typeof row.data === "object" ? row.data : {};
@@ -235,12 +261,14 @@ export async function handleNeonEntity(req: any, res: any, entityName: string, r
       const updated = [];
       for (const item of records) {
         if (!item.id) continue;
+        const payload =
+          entityName === "Property" ? await preparePropertyWrite(pool, item.id, item) : item;
         const { rows } = await pool.query(
           `UPDATE base44.${table}
            SET data = COALESCE(data, '{}'::jsonb) || $2::jsonb, updated_date = now()
            WHERE id = $1
            RETURNING *`,
-          [item.id, JSON.stringify(item)]
+          [item.id, JSON.stringify(payload)]
         );
         if (!rows[0]) continue;
         const record = toRecord(rows[0]);
@@ -274,12 +302,14 @@ export async function handleNeonEntity(req: any, res: any, entityName: string, r
     }
 
     if ((method === "PUT" || method === "PATCH") && rest && rest !== "update-many") {
+      const payload =
+        entityName === "Property" ? await preparePropertyWrite(pool, rest, body) : body;
       const { rows } = await pool.query(
         `UPDATE base44.${table}
          SET data = COALESCE(data, '{}'::jsonb) || $2::jsonb, updated_date = now()
          WHERE id = $1
          RETURNING *`,
-        [rest, JSON.stringify(body)]
+        [rest, JSON.stringify(payload)]
       );
       if (!rows[0]) return json(res, 404, { message: "Not found" });
       const record = toRecord(rows[0]);
