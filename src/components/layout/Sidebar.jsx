@@ -69,6 +69,7 @@ const navGroups = [
     label: "Content",
     items: [
       { name: "Reviews", icon: Quote, page: "AdminReviews", path: "/admin/reviews", adminOnly: true },
+      { name: "Amenity Icons", icon: CheckSquare, page: "AdminAmenityIcons", path: "/admin/amenity-icons", adminOnly: true },
     ],
   },
   {

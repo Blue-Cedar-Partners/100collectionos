@@ -19,6 +19,8 @@ const pageTitles = {
   PropertyDetail: "Property Detail",
   PartnerFunnelTracker: "Partner Funnel Tracker",
   Destinations: "Destinations",
+  AdminReviews: "Partner Reviews",
+  AdminAmenityIcons: "Amenity Icons",
 };
 
 export default function Layout({ children, currentPageName }) {

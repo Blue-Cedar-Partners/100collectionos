@@ -137,12 +137,14 @@ export function buildActiveCountByPartner(rows = []) {
 export function getActiveCountForPartner(counts, partner) {
   if (!counts || !partner) return 0;
   const id = partner.base44_partner_id || partner.partner_id || partner.id;
-  if (id && counts.byId[String(id)]) return counts.byId[String(id)];
   const name = partner.partner_name || partner.company_name;
-  if (name && counts.byName[name]) return counts.byName[name];
   const norm = normalizePartnerKey(name);
-  if (norm && counts.byNorm[norm]) return counts.byNorm[norm];
-  return 0;
+  // Prefer partner_name counts so stale/mismatched partner_id values cannot
+  // under-count (e.g. Holiday Isle had 19 actives on an orphan partner_id).
+  const byName = (name && counts.byName[name]) || 0;
+  const byNorm = (norm && counts.byNorm[norm]) || 0;
+  const byId = (id && counts.byId[String(id)]) || 0;
+  return Math.max(byName, byNorm, byId);
 }
 
 export async function getCmsProperty(ids) {

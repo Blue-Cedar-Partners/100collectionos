@@ -40,6 +40,7 @@ import AdminEmailPreviews from './pages/portal/admin/AdminEmailPreviews';
 import AdminApplyMedia from './pages/portal/admin/AdminApplyMedia';
 import AdminApplyFunnel from './pages/portal/admin/AdminApplyFunnel';
 import AdminReviews from './pages/portal/admin/AdminReviews';
+import AdminAmenityIcons from './pages/portal/admin/AdminAmenityIcons';
 import PartnerProfile from './pages/portal/PartnerProfile';
 import Licenses from './pages/Licenses';
 import GitHub from './pages/GitHub';
@@ -146,6 +147,7 @@ const AuthenticatedApp = () => {
           <Route path="/admin/apply-media" element={<RequireAdmin><LayoutWrapper currentPageName="AdminHub"><AdminApplyMedia /></LayoutWrapper></RequireAdmin>} />
           <Route path="/admin/apply-funnel" element={<RequireAdmin><LayoutWrapper currentPageName="AdminApplyFunnel"><AdminApplyFunnel /></LayoutWrapper></RequireAdmin>} />
           <Route path="/admin/reviews" element={<RequireAdmin><LayoutWrapper currentPageName="AdminReviews"><AdminReviews /></LayoutWrapper></RequireAdmin>} />
+          <Route path="/admin/amenity-icons" element={<RequireAdmin><LayoutWrapper currentPageName="AdminAmenityIcons"><AdminAmenityIcons /></LayoutWrapper></RequireAdmin>} />
           <Route path="/JobApplications" element={<RequireAdmin><LayoutWrapper currentPageName="JobApplications"><JobApplications /></LayoutWrapper></RequireAdmin>} />
           {/* Partner Portal */}
           <Route path="/portal/pending" element={<PendingApproval />} />

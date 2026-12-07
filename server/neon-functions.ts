@@ -2108,6 +2108,7 @@ export const LOCAL_FUNCTIONS = new Set([
   "syncDestinationToSupabase",
   "syncJobPostingToSupabase",
   "backfillFilteredAmenities",
+  "manageAmenityIcons",
   "listPropertyPageImages",
   "listSanityContent",
   "listSanitySeoActivity",
@@ -2224,6 +2225,9 @@ export async function handleNeonFunction(req: any, res: any, functionName: strin
     } else if (functionName === "backfillFilteredAmenities") {
       const { handleBackfillFilteredAmenities } = await import("./filtered-amenities.js");
       await handleBackfillFilteredAmenities(req, res, body);
+    } else if (functionName === "manageAmenityIcons") {
+      const { handleManageAmenityIcons } = await import("./amenity-icons.js");
+      await handleManageAmenityIcons(req, res, body);
     } else if (functionName === "manageOffboarding") {
       const { handleManageOffboarding } = await import("./manage-offboarding.js");
       await handleManageOffboarding(req, res, body);
