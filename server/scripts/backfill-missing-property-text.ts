@@ -122,6 +122,7 @@ async function main() {
       await handleUpdatePropertyContent({ method: "POST" }, res, {
         basePropertyId: base44Id,
         supabaseRowId: sbId,
+        fillMissing: true,
         fields: { description: text },
       });
 
@@ -133,9 +134,11 @@ async function main() {
       await pool.query(
         `UPDATE cms.properties
          SET text = $2, description = $2, updated_at = now(), synced_at = now()
-         WHERE id = $1
+         WHERE (id = $1
             OR ($3::text IS NOT NULL AND base44_property_id = $3)
-            OR ($4::text IS NOT NULL AND supabase_property_id = $4)`,
+            OR ($4::text IS NOT NULL AND supabase_property_id = $4))
+           AND NULLIF(BTRIM(COALESCE(text, '')), '') IS NULL
+           AND NULLIF(BTRIM(COALESCE(description, '')), '') IS NULL`,
         [row.id, text, base44Id, sbId]
       );
 

@@ -1,4 +1,5 @@
 import { getNeonPool, json, newId, quoteIdent } from "./neon-db.js";
+import { asPlainObject, reviewsForSync } from "../src/lib/enrichedPropertyContent.js";
 import { requireSession } from "./require-session.js";
 import { hasRemoteSupabase, supabaseRest } from "./supabase-remote.js";
 
@@ -126,7 +127,6 @@ function buildPublicRecord(property: Record<string, any>, destination: string) {
     location_country: asString(property.location_country) || null,
     latitude: property.latitude != null && property.latitude !== "" ? Number(property.latitude) : null,
     longitude: property.longitude != null && property.longitude !== "" ? Number(property.longitude) : null,
-    propdescription: asString(property.internal_notes) || null,
     excerpt: asString(property.excerpt || property.short_summary) || null,
     text: asString(property.text || property.description) || null,
     headline: asString(property.headline) || null,
@@ -141,6 +141,12 @@ function buildPublicRecord(property: Record<string, any>, destination: string) {
     photography_status: asString(property.photography_status) || "approved",
     launch_date: property.launch_date || null,
   };
+
+  const structuredDescription =
+    asPlainObject(property.propdescription) || asPlainObject(property.internal_notes);
+  if (structuredDescription) record.propdescription = structuredDescription;
+  const portalReviews = reviewsForSync(property);
+  if (portalReviews) record.reviews = portalReviews;
 
   if (photos.length) {
     // photo_urls order from the approved Property/submission is authoritative.

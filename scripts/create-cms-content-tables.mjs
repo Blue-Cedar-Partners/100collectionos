@@ -6,6 +6,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import pg from "pg";
+import { applySetIfMissing } from "../src/lib/enrichedPropertyContent.js";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -586,7 +587,8 @@ async function main() {
       last_scan: p.last_scan || null,
       headline: p.headline || base.headline || null,
       excerpt: p.excerpt || base.excerpt || null,
-      text: p.text || base.text || null,
+      text: applySetIfMissing(base, { text: p.text, description: p.description || p.text }).text ?? base.text ?? null,
+      description: applySetIfMissing(base, { text: p.text, description: p.description || p.text }).description ?? base.description ?? null,
       unique_feature: p.unique_feature || base.unique_feature || null,
       why_onehundred: p.why_onehundred || base.why_onehundred || null,
       best_fit_guest: p.best_fit_guest || base.best_fit_guest || null,
@@ -605,8 +607,8 @@ async function main() {
       categories: p.categories || null,
       prop_categories: p.prop_categories || null,
       tags: p.tags || base.tags || null,
-      reviews: p.reviews || null,
-      propdescription: p.propdescription || null,
+      reviews: applySetIfMissing(base, { reviews: p.reviews }).reviews ?? null,
+      propdescription: applySetIfMissing(base, { propdescription: p.propdescription }).propdescription ?? null,
       filtered_amenities: p.filtered_amenities || base.filtered_amenities || null,
       last_page_check_at: p.last_page_check_at || null,
       last_page_check_ok: p.last_page_check_ok || null,

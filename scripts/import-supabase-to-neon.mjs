@@ -8,6 +8,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createHash } from "node:crypto";
 import pg from "pg";
+import { applySetIfMissing } from "../src/lib/enrichedPropertyContent.js";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -353,7 +354,16 @@ async function upsertColumnar(client, table, rows) {
   const columns = table === "vrms" ? VRM_COLUMNS : PROP_COLUMNS;
   const mapped = rows.map((row) => (table === "vrms" ? mapVrmRow(row) : mapPropertyRow(row)));
   let imported = 0;
-  for (const row of mapped) {
+  for (const rawRow of mapped) {
+    let row = rawRow;
+    if (table === "propertiesbase44") {
+      const { rows: existingRows } = await client.query(
+        `SELECT text, reviews, propdescription
+         FROM ${SCHEMA}.${quoteIdent(table)} WHERE id = $1`,
+        [row.id]
+      );
+      if (existingRows[0]) row = { ...row, ...applySetIfMissing(existingRows[0], row) };
+    }
     const params = columns.map((col) => {
       const value = row[col];
       if (jsonCols.has(col)) return value == null ? null : JSON.stringify(value);

@@ -21,10 +21,9 @@ import RelatedEntitiesTab from "../components/partners/RelatedEntitiesTab";
 import PropertyImagesTab from "../components/properties/PropertyImagesTab";
 import { usePropertyImages } from "@/hooks/usePropertyImages";
 import ArchiveConfirmModal from "../components/properties/ArchiveConfirmModal";
-import AmenitiesEditor from "../components/properties/AmenitiesEditor";
-import EditableSleepingArrangements from "../components/properties/EditableSleepingArrangements";
 import RewritePropertyTextDialog from "../components/properties/RewritePropertyTextDialog";
-import { parsePropDescription, resolvePropertyAmenities } from "@/lib/parsePropDescription";
+import PropertyListingDetailsEditor from "../components/portal/PropertyListingDetailsEditor";
+import { asPlainObject, reviewsForSync } from "@/lib/enrichedPropertyContent";
 import { format } from "date-fns";
 import { useMemo } from "react";
 import SeoCharCount, { SEO_DESCRIPTION_LIMIT, SEO_TITLE_LIMIT } from "@/components/admin/SeoCharCount";
@@ -268,7 +267,6 @@ export default function PropertyDetail() {
   const [rewriteTextOpen, setRewriteTextOpen] = useState(false);
   const [checkingListingUrl, setCheckingListingUrl] = useState(false);
   const [currentUser, setCurrentUser] = useState(null);
-  const [amenitiesDraft, setAmenitiesDraft] = useState([]);
   const marketOptions = useExistingMarkets().map(m => ({ value: m, label: m }));
 
   // Base44 entity — backbone for id, archive state, and related-entity joins.
@@ -337,7 +335,19 @@ export default function PropertyDetail() {
           ]);
           for (const [k, v] of Object.entries(cmsPropertyRow)) {
             if (lifecycleKeys.has(k)) continue;
-            if (v !== null && v !== undefined && v !== "") merged[k] = v;
+            if (v !== null && v !== undefined && v !== "") {
+              if (
+                (k === "propdescription" || k === "internal_notes") &&
+                !asPlainObject(v) &&
+                (asPlainObject(merged.propdescription) || asPlainObject(merged.internal_notes))
+              ) {
+                continue;
+              }
+              if (k === "reviews" && !reviewsForSync({ reviews: v }) && reviewsForSync({ reviews: merged.reviews ?? null })) {
+                continue;
+              }
+              merged[k] = v;
+            }
           }
           // SEO + copy always prefer CMS when present (including after bulk optimize).
           if (cmsPropertyRow.seo_title) merged.seo_title = cmsPropertyRow.seo_title;
@@ -458,57 +468,6 @@ export default function PropertyDetail() {
     }
   }, [hasSbId, sbId, cmsQueryKey, cmsPropertyRow, propertyId, queryClient, baseProperty, isLoadingCms]);
 
-  // Amenities editor: persist flat amenities[] and keep propdescription.generalAmenities
-  // in sync so the public property page amenity panel updates too.
-  const saveAmenities = useCallback(async (nextAmenities) => {
-    const list = Array.isArray(nextAmenities)
-      ? nextAmenities.map((a) => String(a || "").trim()).filter(Boolean)
-      : [];
-    setAmenitiesDraft(list);
-
-    const existingNotes =
-      parsePropDescription(property?.propdescription ?? property?.internal_notes) || {};
-    const nextNotes = {
-      ...existingNotes,
-      generalAmenities: list,
-    };
-
-    const cmsTarget =
-      cmsPropertyRow?.id ||
-      property?.cms_id ||
-      (propertyId ? `base44:${propertyId}` : null);
-    const updateData = {
-      amenities: list,
-      propdescription: nextNotes,
-    };
-
-    if (cmsTarget) {
-      const { cms } = await import("@/lib/cms");
-      await cms.update("properties", cmsTarget, updateData);
-      queryClient.invalidateQueries({ queryKey: ["cms-property", cmsQueryKey] });
-      queryClient.invalidateQueries({ queryKey: ["cms-properties"] });
-    }
-    if (baseProperty) {
-      try {
-        await base44.entities.Property.update(propertyId, {
-          amenities: list,
-          internal_notes: JSON.stringify(nextNotes),
-        });
-        queryClient.invalidateQueries({ queryKey: ["property", propertyId] });
-        queryClient.invalidateQueries({ queryKey: ["partner-properties"] });
-      } catch { /* non-fatal */ }
-    }
-  }, [
-    property?.propdescription,
-    property?.internal_notes,
-    property?.cms_id,
-    cmsPropertyRow?.id,
-    cmsQueryKey,
-    queryClient,
-    baseProperty,
-    propertyId,
-  ]);
-
   // Save address + geocode (Nominatim → Mapbox) onto Base44 Property and propertiesbase44.
   const [isGeocoding, setIsGeocoding] = useState(false);
   const saveAddress = useCallback(async (value) => {
@@ -575,14 +534,6 @@ export default function PropertyDetail() {
   }, [baseProperty?.id, propertyId, hasSbId, sbId, supabaseProperty?.id, lookupUrl, sbQueryKey, queryClient, toast]);
 
   useEffect(() => { base44.auth.me().then(setCurrentUser).catch(() => {}); }, []);
-  useEffect(() => {
-    setAmenitiesDraft(resolvePropertyAmenities(property));
-  }, [
-    property?.id,
-    property?.amenities,
-    property?.propdescription,
-    property?.internal_notes,
-  ]);
 
   const {
     generate: generateAltText,
@@ -931,7 +882,6 @@ export default function PropertyDetail() {
   const scrapedSubtitle = parsedNotes?.subtitle;
   const scrapedStyle = parsedNotes?.overview?.style;
   const scrapedBestFor = Array.isArray(parsedNotes?.overview?.bestFor) ? parsedNotes.overview.bestFor : [];
-  const scrapedBedrooms2 = Array.isArray(parsedNotes?.sleepingArrangements?.bedrooms) ? parsedNotes.sleepingArrangements.bedrooms : [];
   const scrapedLocation = Array.isArray(parsedNotes?.locationHighlights) ? parsedNotes.locationHighlights : [];
   const collectionDesignation = parsedNotes?.collection?.selectedFor;
 
@@ -1275,11 +1225,6 @@ export default function PropertyDetail() {
               <EditableField label="Internal Notes" value={typeof plainNotes === "string" ? plainNotes : null} onSave={save("internal_notes")} />
             </div>
           )}
-          {/* Amenities — seeded from amenities[] or propdescription guest lists */}
-          <div className="col-span-3 mt-2 pt-4 border-t border-gray-50">
-            <p className="text-xs text-gray-500 mb-2">Amenities</p>
-            <AmenitiesEditor value={amenitiesDraft} onChange={saveAmenities} />
-          </div>
         </div>
 
         {/* Scraped JSON notes (read-only display) */}
@@ -1301,10 +1246,6 @@ export default function PropertyDetail() {
                 </div>
               </div>
             )}
-            <EditableSleepingArrangements
-              parsedNotes={parsedNotes}
-              onSave={save("internal_notes")}
-            />
             {scrapedLocation.length > 0 && (
               <div>
                 <p className="text-xs text-gray-500 mb-1">Location Highlights</p>
@@ -1318,6 +1259,20 @@ export default function PropertyDetail() {
           </div>
         )}
       </div>
+
+      <PropertyListingDetailsEditor
+        property={property}
+        basePropertyId={baseProperty?.id}
+        supabaseRowId={hasSbId ? sbId : supabaseProperty?.id}
+        supabaseUrl={property?.listing_url || property?.vrm_url}
+        onUpdated={() => {
+          queryClient.invalidateQueries({ queryKey: ["cms-property", cmsQueryKey] });
+          queryClient.invalidateQueries({ queryKey: ["cms-properties"] });
+          queryClient.invalidateQueries({ queryKey: ["property", propertyId] });
+          queryClient.invalidateQueries({ queryKey: ["supabase-property"] });
+          queryClient.invalidateQueries({ queryKey: ["partner-properties"] });
+        }}
+      />
 
       {/* Onboarding Progress */}
       {totalOnboarding > 0 && (

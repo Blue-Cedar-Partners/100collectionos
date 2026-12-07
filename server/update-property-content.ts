@@ -1,6 +1,13 @@
 import { getNeonPool, json } from "./neon-db.js";
 import { hasRemoteSupabase, supabaseRest } from "./supabase-remote.js";
 import { geocodeAddressString } from "./geocode-address.js";
+import {
+  asPlainObject,
+  isEmptyValue,
+  mergePropDescription,
+  mergePropDescriptionFillMissing,
+  reviewsForSync,
+} from "../src/lib/enrichedPropertyContent.js";
 
 /**
  * Partner-facing direct property content update (no approval queue).
@@ -40,14 +47,11 @@ export async function handleUpdatePropertyContent(req: any, res: any, body: any 
     longitude: lonIn,
   } = fields;
 
-  const normalizedPropDescription =
-    propdescription === undefined
-      ? undefined
-      : propdescription == null
-        ? null
-        : typeof propdescription === "string"
-          ? propdescription
-          : JSON.stringify(propdescription);
+  const descriptionPatch = asPlainObject(propdescription);
+  const reviewsProvided = Object.prototype.hasOwnProperty.call(fields, "reviews");
+  const reviewsWrite = reviewsProvided ? reviewsForSync({ reviews: fields.reviews }) : undefined;
+  const fillMissing = body?.fillMissing === true || body?.fill_missing === true;
+  const mergeDescription = fillMissing ? mergePropDescriptionFillMissing : mergePropDescription;
 
   const results: Record<string, boolean | string | null> = {
     cms: false,
@@ -81,6 +85,85 @@ export async function handleUpdatePropertyContent(req: any, res: any, body: any 
 
   const pool = getNeonPool();
 
+  let baseRow: Record<string, any> | null = null;
+  if (basePropertyId) {
+    const { rows } = await pool.query(`SELECT data FROM base44.property WHERE id = $1`, [
+      String(basePropertyId),
+    ]);
+    baseRow = rows[0]?.data && typeof rows[0].data === "object" ? rows[0].data : null;
+  }
+
+  const contentIds = [basePropertyId, supabaseRowId, supabaseUrl]
+    .filter(Boolean)
+    .map((value) => String(value));
+  let cmsRow: Record<string, any> | null = null;
+  if (contentIds.length) {
+    const { rows } = await pool.query(
+      `SELECT propdescription, reviews, text, description
+       FROM cms.properties
+       WHERE id = ANY($1::text[])
+          OR base44_property_id = ANY($1::text[])
+          OR supabase_property_id = ANY($1::text[])
+          OR url = ANY($1::text[])
+          OR vrm_url = ANY($1::text[])
+          OR listing_url = ANY($1::text[])
+       LIMIT 1`,
+      [contentIds]
+    );
+    cmsRow = rows[0] || null;
+  }
+
+  let writeDescription = description !== undefined;
+  if (fillMissing && writeDescription) {
+    const existingText = [baseRow?.text, baseRow?.description, cmsRow?.text, cmsRow?.description].find(
+      (value) => !isEmptyValue(value)
+    );
+    if (existingText !== undefined) writeDescription = false;
+  }
+  let writeAmenities = amenities !== undefined;
+  if (fillMissing && writeAmenities) {
+    const existingAmenities = !isEmptyValue(baseRow?.amenities) ? baseRow?.amenities : cmsRow?.amenities;
+    if (!isEmptyValue(existingAmenities)) writeAmenities = false;
+  }
+
+  const baseMerged = descriptionPatch
+    ? mergeDescription(
+        asPlainObject(baseRow?.propdescription) || asPlainObject(baseRow?.internal_notes) || {},
+        descriptionPatch
+      )
+    : undefined;
+  const cmsMerged = descriptionPatch
+    ? mergeDescription(asPlainObject(cmsRow?.propdescription) || {}, descriptionPatch)
+    : undefined;
+
+  let sbStored: Record<string, any> | null = null;
+  if (descriptionPatch || reviewsProvided) {
+    const sbIdGuess = String(supabaseRowId || baseRow?.supabase_property_id || "");
+    const urlGuess = String(supabaseUrl || baseRow?.listing_url || baseRow?.vrm_url || "");
+    if (sbIdGuess || urlGuess) {
+      const { rows } = await pool.query(
+        `SELECT propdescription, reviews FROM supabase.propertiesbase44
+         WHERE ($1::text <> '' AND (id::text = $1 OR row_id::text = $1))
+            OR ($2::text <> '' AND (vrm_url = $2 OR url = $2))
+         LIMIT 1`,
+        [sbIdGuess, urlGuess]
+      );
+      sbStored = rows[0] || null;
+    }
+  }
+  const sbMerged = descriptionPatch
+    ? mergeDescription(asPlainObject(sbStored?.propdescription) || {}, descriptionPatch)
+    : undefined;
+
+  let reviewsForStores = reviewsWrite;
+  if (fillMissing && reviewsForStores) {
+    const existingReviews =
+      reviewsForSync({ reviews: baseRow?.reviews ?? null }) ||
+      reviewsForSync({ reviews: cmsRow?.reviews ?? null }) ||
+      reviewsForSync({ reviews: sbStored?.reviews ?? null });
+    if (existingReviews) reviewsForStores = undefined;
+  }
+
   // 1. Update Neon base44.property
   if (basePropertyId) {
     const patch: Record<string, unknown> = {};
@@ -88,7 +171,7 @@ export async function handleUpdatePropertyContent(req: any, res: any, body: any 
       patch.short_summary = short_summary;
       patch.excerpt = short_summary;
     }
-    if (description !== undefined) {
+    if (writeDescription) {
       patch.description = description;
       patch.text = description;
     }
@@ -100,25 +183,15 @@ export async function handleUpdatePropertyContent(req: any, res: any, body: any 
       patch.unique_features = unique_features;
       patch.unique_feature = unique_features;
     }
-    if (amenities !== undefined) patch.amenities = Array.isArray(amenities) ? amenities : [];
+    if (writeAmenities) patch.amenities = Array.isArray(amenities) ? amenities : [];
+    if (reviewsForStores) patch.reviews = reviewsForStores;
     if (filtered_amenities !== undefined) {
       patch.filtered_amenities = Array.isArray(filtered_amenities) ? filtered_amenities : [];
     }
-    if (normalizedPropDescription !== undefined) {
-      // Keep structured listing JSON on Base44 for admin parity.
-      patch.propdescription =
-        propdescription == null
-          ? null
-          : typeof propdescription === "string"
-            ? (() => {
-                try {
-                  return JSON.parse(propdescription);
-                } catch {
-                  return propdescription;
-                }
-              })()
-            : propdescription;
-      patch.internal_notes = normalizedPropDescription;
+    if (baseMerged) {
+      // Edited keys are merged into the row loaded above. internal_notes is a
+      // separate staff-note field and is not replaced with this object.
+      patch.propdescription = baseMerged;
     }
     if (pet_policy_url !== undefined) patch.pet_policy_url = pet_policy_url || null;
     if (bedrooms !== undefined) patch.bedrooms = bedrooms === "" ? null : Number(bedrooms);
@@ -153,10 +226,10 @@ export async function handleUpdatePropertyContent(req: any, res: any, body: any 
   // 2. Update Neon supabase.propertiesbase44 (+ remote)
   const sbClean: Record<string, unknown> = {};
   if (short_summary !== undefined) sbClean.excerpt = short_summary;
-  if (description !== undefined) sbClean.text = description;
+  if (writeDescription) sbClean.text = description;
   if (why_100_collection !== undefined) sbClean.why_onehundred = why_100_collection;
   if (unique_features !== undefined) sbClean.unique_feature = unique_features;
-  if (amenities !== undefined) {
+  if (writeAmenities) {
     const arr = Array.isArray(amenities) ? amenities : [];
     // Neon columns are jsonb — bind as JSON text with ::jsonb cast below
     sbClean.categories = JSON.stringify(arr);
@@ -167,9 +240,8 @@ export async function handleUpdatePropertyContent(req: any, res: any, body: any 
     sbClean.filtered_amenities = JSON.stringify(arr);
     if (arr.includes("pet_friendly")) sbClean.pet_friendly = "true";
   }
-  if (normalizedPropDescription !== undefined) {
-    sbClean.propdescription = normalizedPropDescription;
-  }
+  if (sbMerged) sbClean.propdescription = JSON.stringify(sbMerged);
+  if (reviewsForStores) sbClean.reviews = JSON.stringify(reviewsForStores);
   if (pet_policy_url !== undefined) sbClean.pet_policy_url = pet_policy_url || null;
   // bedrooms / bathrooms / occupancy are text columns on propertiesbase44
   if (bedrooms !== undefined) {
@@ -290,7 +362,7 @@ export async function handleUpdatePropertyContent(req: any, res: any, body: any 
     cmsPatch.short_summary = short_summary;
     cmsPatch.excerpt = short_summary;
   }
-  if (description !== undefined) {
+  if (writeDescription) {
     cmsPatch.description = description;
     cmsPatch.text = description;
   }
@@ -302,7 +374,7 @@ export async function handleUpdatePropertyContent(req: any, res: any, body: any 
     cmsPatch.unique_features = unique_features;
     cmsPatch.unique_feature = unique_features;
   }
-  if (amenities !== undefined) {
+  if (writeAmenities) {
     cmsPatch.amenities = JSON.stringify(Array.isArray(amenities) ? amenities : []);
   }
   if (filtered_amenities !== undefined) {
@@ -310,9 +382,8 @@ export async function handleUpdatePropertyContent(req: any, res: any, body: any 
       Array.isArray(filtered_amenities) ? filtered_amenities : []
     );
   }
-  if (normalizedPropDescription !== undefined) {
-    cmsPatch.propdescription = normalizedPropDescription;
-  }
+  if (cmsMerged) cmsPatch.propdescription = JSON.stringify(cmsMerged);
+  if (reviewsForStores) cmsPatch.reviews = JSON.stringify(reviewsForStores);
   if (pet_policy_url !== undefined) cmsPatch.pet_policy_url = pet_policy_url || null;
   if (bedrooms !== undefined) {
     cmsPatch.bedrooms = bedrooms === "" || bedrooms == null ? null : String(bedrooms);
@@ -353,7 +424,7 @@ export async function handleUpdatePropertyContent(req: any, res: any, body: any 
 
   if (Object.keys(cmsPatch).length > 2) {
     const cmsKeys = Object.keys(cmsPatch);
-    const jsonCols = new Set(["amenities", "filtered_amenities", "propdescription"]);
+    const jsonCols = new Set(["amenities", "filtered_amenities", "propdescription", "reviews"]);
     const setClauses = cmsKeys
       .map((k, i) =>
         jsonCols.has(k) ? `${quoteIdentSafe(k)} = $${i + 2}::jsonb` : `${quoteIdentSafe(k)} = $${i + 2}`
@@ -402,6 +473,7 @@ const JSONB_SB_FIELDS = new Set([
   "prop_categories",
   "filtered_amenities",
   "propdescription",
+  "reviews",
 ]);
 
 function quoteIdentSafe(name: string) {

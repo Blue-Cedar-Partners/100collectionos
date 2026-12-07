@@ -9,6 +9,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import pg from "pg";
+import { applySetIfMissing } from "../src/lib/enrichedPropertyContent.js";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -126,10 +127,22 @@ function ensureTableSql(table) {
 
 async function upsertRows(client, table, rows) {
   if (!rows.length) return 0;
+  let sourceRows = rows;
+  if (String(table).replace(/"/g, "") === "property") {
+    sourceRows = [];
+    for (const row of rows) {
+      const { rows: existingRows } = await client.query(
+        `SELECT data FROM base44.property WHERE id = $1`,
+        [String(row.id)]
+      );
+      const existing = existingRows[0]?.data;
+      sourceRows.push(existing ? { ...row, ...applySetIfMissing(existing, row), id: row.id } : row);
+    }
+  }
   const values = [];
   const params = [];
   let i = 1;
-  for (const row of rows) {
+  for (const row of sourceRows) {
     values.push(`($${i++}, $${i++}, $${i++}, $${i++}, $${i++}, $${i++}, $${i++}::jsonb)`);
     params.push(
       String(row.id),

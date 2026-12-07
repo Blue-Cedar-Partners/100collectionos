@@ -18,6 +18,7 @@ import {
   ChevronLeft, MapPin, ExternalLink, Pencil,
   AlertCircle, Home as HomeIcon, Tag, Settings,
 } from "lucide-react";
+import { asPlainObject, reviewsForSync } from "@/lib/enrichedPropertyContent";
 
 export default function PropertyDetail() {
   const { id } = useParams();
@@ -128,7 +129,19 @@ export default function PropertyDetail() {
     if (baseProperty) merged = { ...merged, ...baseProperty };
     if (supabaseProperty) {
       for (const [k, v] of Object.entries(supabaseProperty)) {
-        if (v !== null && v !== undefined && v !== "") merged[k] = v;
+        if (v !== null && v !== undefined && v !== "") {
+          if (
+            (k === "propdescription" || k === "internal_notes") &&
+            !asPlainObject(v) &&
+            (asPlainObject(merged.propdescription) || asPlainObject(merged.internal_notes))
+          ) {
+            continue;
+          }
+          if (k === "reviews" && !reviewsForSync({ reviews: v }) && reviewsForSync({ reviews: merged.reviews ?? null })) {
+            continue;
+          }
+          merged[k] = v;
+        }
       }
     }
     // Preserve key identifiers

@@ -94,7 +94,6 @@ function propertyToSupabase(p) {
     partner_name: p.partner_name || null,
     partner_id: p.partner_id || null,
     address: p.address || null,
-    propdescription: p.internal_notes || null,
     text: p.description || p.text || null,
     excerpt: p.excerpt || p.short_summary || null,
     why_onehundred: p.why_100_collection || null,
@@ -107,6 +106,15 @@ function propertyToSupabase(p) {
     portal_visible: effectivePortalVisible,
     created_at: new Date().toISOString(),
   };
+
+  const structured =
+    p.propdescription && typeof p.propdescription === "object" && !Array.isArray(p.propdescription)
+      ? p.propdescription
+      : p.internal_notes && typeof p.internal_notes === "object" && !Array.isArray(p.internal_notes)
+        ? p.internal_notes
+        : null;
+  if (structured) mapped.propdescription = structured;
+  if (Array.isArray(p.reviews) && p.reviews.length) mapped.reviews = p.reviews;
 
   // Remove undefined/null keys but KEEP url, vrm_url, and name (NOT NULL / required)
   return Object.fromEntries(Object.entries(mapped).filter(([k, v]) => {
