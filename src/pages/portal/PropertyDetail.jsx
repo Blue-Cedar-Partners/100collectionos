@@ -8,6 +8,7 @@ import PropertyEditModal from "../../components/portal/PropertyEditModal";
 import PropertyContentEditor from "../../components/portal/PropertyContentEditor";
 import PropertyDetailsEditor from "../../components/portal/PropertyDetailsEditor";
 import PropertyListingDetailsEditor from "../../components/portal/PropertyListingDetailsEditor";
+import PetFriendlyToggle from "@/components/properties/PetFriendlyToggle";
 import OffboardingModal from "../../components/portal/OffboardingModal";
 import SupabaseImagesGallery from "@/components/properties/SupabaseImagesGallery";
 import { normalizeStorageUrl, imageUrlFromMetadata } from "@/lib/supabase";
@@ -429,6 +430,17 @@ export default function PropertyDetail() {
             )}
           </div>
         )}
+
+        <PetFriendlyToggle
+          property={property}
+          basePropertyId={baseProperty?.id}
+          supabaseRowId={supabaseProperty?.id}
+          supabaseUrl={property?.listing_url || property?.vrm_url}
+          onUpdated={() => {
+            queryClient.invalidateQueries({ queryKey: ["property", id] });
+            queryClient.invalidateQueries({ queryKey: ["supabase-property"] });
+          }}
+        />
 
         {/* Guest listing details — bedrooms + amenity categories from propdescription
             (same fields the public property page renders) */}

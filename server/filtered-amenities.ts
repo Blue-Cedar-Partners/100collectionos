@@ -430,7 +430,7 @@ async function persistFiltered(
          pet_policy_url = COALESCE($3, pet_policy_url),
          pet_friendly = CASE
            WHEN $4::boolean THEN 'true'
-           ELSE pet_friendly
+           ELSE 'false'
          END,
          imported_at = now()
      WHERE id = $1 OR row_id::text = $1
@@ -449,7 +449,8 @@ async function persistFiltered(
         JSON.stringify({
           filtered_amenities: amenities,
           ...(petPolicyUrl ? { pet_policy_url: petPolicyUrl } : {}),
-          ...(amenities.includes("pet_friendly") ? { pet_friendly: true } : {}),
+          pet_friendly: amenities.includes("pet_friendly"),
+          pet_policy_url: amenities.includes("pet_friendly") ? petPolicyUrl : null,
           updated_date: new Date().toISOString(),
         }),
       ]
@@ -463,8 +464,8 @@ async function persistFiltered(
       {
         id: baseId || String(row.id),
         filtered_amenities: amenities,
-        pet_policy_url: petPolicyUrl,
-        pet_friendly: amenities.includes("pet_friendly") ? true : undefined,
+        pet_policy_url: amenities.includes("pet_friendly") ? petPolicyUrl : null,
+        pet_friendly: amenities.includes("pet_friendly"),
         listing_url: row.vrm_url || row.url,
         vrm_url: row.vrm_url || row.url,
         supabase_property_id: String(row.id),

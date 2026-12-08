@@ -30,6 +30,7 @@ export async function handleUpdatePropertyContent(req: any, res: any, body: any 
     amenities,
     filtered_amenities,
     propdescription,
+    pet_friendly,
     pet_policy_url,
     bedrooms,
     bathrooms,
@@ -46,6 +47,17 @@ export async function handleUpdatePropertyContent(req: any, res: any, body: any 
     latitude: latIn,
     longitude: lonIn,
   } = fields;
+
+  const petFriendlyProvided = Object.prototype.hasOwnProperty.call(fields, "pet_friendly");
+  const petFriendlyBool = (() => {
+    if (!petFriendlyProvided) return undefined;
+    if (pet_friendly === true || pet_friendly === 1) return true;
+    if (pet_friendly === false || pet_friendly === 0 || pet_friendly == null) return false;
+    const s = String(pet_friendly).trim().toLowerCase();
+    if (["true", "1", "yes", "y"].includes(s)) return true;
+    if (["false", "0", "no", "n", ""].includes(s)) return false;
+    return Boolean(pet_friendly);
+  })();
 
   const descriptionPatch = asPlainObject(propdescription);
   const reviewsProvided = Object.prototype.hasOwnProperty.call(fields, "reviews");
@@ -188,6 +200,15 @@ export async function handleUpdatePropertyContent(req: any, res: any, body: any 
     if (filtered_amenities !== undefined) {
       patch.filtered_amenities = Array.isArray(filtered_amenities) ? filtered_amenities : [];
     }
+    if (petFriendlyProvided) {
+      patch.pet_friendly = petFriendlyBool;
+      if (Array.isArray(patch.filtered_amenities)) {
+        const keys = patch.filtered_amenities.map(String);
+        patch.filtered_amenities = petFriendlyBool
+          ? Array.from(new Set([...keys, "pet_friendly"]))
+          : keys.filter((k) => k !== "pet_friendly");
+      }
+    }
     if (baseMerged) {
       // Edited keys are merged into the row loaded above. internal_notes is a
       // separate staff-note field and is not replaced with this object.
@@ -238,7 +259,22 @@ export async function handleUpdatePropertyContent(req: any, res: any, body: any 
   if (filtered_amenities !== undefined) {
     const arr = Array.isArray(filtered_amenities) ? filtered_amenities : [];
     sbClean.filtered_amenities = JSON.stringify(arr);
-    if (arr.includes("pet_friendly")) sbClean.pet_friendly = "true";
+  }
+  if (petFriendlyProvided) {
+    sbClean.pet_friendly = petFriendlyBool ? "true" : "false";
+    if (sbClean.filtered_amenities !== undefined) {
+      try {
+        const keys = JSON.parse(String(sbClean.filtered_amenities));
+        const list = Array.isArray(keys) ? keys.map(String) : [];
+        sbClean.filtered_amenities = JSON.stringify(
+          petFriendlyBool
+            ? Array.from(new Set([...list, "pet_friendly"]))
+            : list.filter((k) => k !== "pet_friendly")
+        );
+      } catch {
+        /* keep prior filtered_amenities JSON */
+      }
+    }
   }
   if (sbMerged) sbClean.propdescription = JSON.stringify(sbMerged);
   if (reviewsForStores) sbClean.reviews = JSON.stringify(reviewsForStores);
@@ -381,6 +417,25 @@ export async function handleUpdatePropertyContent(req: any, res: any, body: any 
     cmsPatch.filtered_amenities = JSON.stringify(
       Array.isArray(filtered_amenities) ? filtered_amenities : []
     );
+  }
+  if (petFriendlyProvided) {
+    cmsPatch.pet_friendly = petFriendlyBool ? "true" : "false";
+    if (cmsPatch.filtered_amenities !== undefined) {
+      try {
+        const keys = JSON.parse(String(cmsPatch.filtered_amenities));
+        const list = Array.isArray(keys) ? keys.map(String) : [];
+        cmsPatch.filtered_amenities = JSON.stringify(
+          petFriendlyBool
+            ? Array.from(new Set([...list, "pet_friendly"]))
+            : list.filter((k) => k !== "pet_friendly")
+        );
+      } catch {
+        /* keep prior filtered_amenities JSON */
+      }
+    } else if (petFriendlyBool === false) {
+      // Still clear pet_friendly even when filtered_amenities wasn't sent.
+      cmsPatch.pet_friendly = "false";
+    }
   }
   if (cmsMerged) cmsPatch.propdescription = JSON.stringify(cmsMerged);
   if (reviewsForStores) cmsPatch.reviews = JSON.stringify(reviewsForStores);

@@ -23,6 +23,7 @@ import { usePropertyImages } from "@/hooks/usePropertyImages";
 import ArchiveConfirmModal from "../components/properties/ArchiveConfirmModal";
 import RewritePropertyTextDialog from "../components/properties/RewritePropertyTextDialog";
 import PropertyListingDetailsEditor from "../components/portal/PropertyListingDetailsEditor";
+import PetFriendlyToggle from "../components/properties/PetFriendlyToggle";
 import { asPlainObject, reviewsForSync } from "@/lib/enrichedPropertyContent";
 import { format } from "date-fns";
 import { useMemo } from "react";
@@ -1259,6 +1260,20 @@ export default function PropertyDetail() {
           </div>
         )}
       </div>
+
+      <PetFriendlyToggle
+        property={property}
+        basePropertyId={baseProperty?.id}
+        supabaseRowId={hasSbId ? sbId : supabaseProperty?.id}
+        supabaseUrl={property?.listing_url || property?.vrm_url}
+        onUpdated={() => {
+          queryClient.invalidateQueries({ queryKey: ["cms-property", cmsQueryKey] });
+          queryClient.invalidateQueries({ queryKey: ["cms-properties"] });
+          queryClient.invalidateQueries({ queryKey: ["property", propertyId] });
+          queryClient.invalidateQueries({ queryKey: ["supabase-property"] });
+          queryClient.invalidateQueries({ queryKey: ["partner-properties"] });
+        }}
+      />
 
       <PropertyListingDetailsEditor
         property={property}

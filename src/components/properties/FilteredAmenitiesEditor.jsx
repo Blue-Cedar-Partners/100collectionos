@@ -37,6 +37,7 @@ export default function FilteredAmenitiesEditor({
     if (!onSave) return;
     await onSave({
       filtered_amenities: keys,
+      pet_friendly: keys.includes("pet_friendly"),
       pet_policy_url: keys.includes("pet_friendly") ? String(policyUrl || "").trim() || null : null,
     });
     setDirty(false);
