@@ -294,7 +294,7 @@ async function sendReset(req: any, email: string) {
   };
 }
 
-async function handleAction(req: any, body: any) {
+async function handleAction(req: any, body: any, session?: any) {
   const action = body?.action;
   const email = asEmail(body?.email);
 
@@ -370,7 +370,89 @@ async function handleAction(req: any, body: any) {
     return { status: 200, body: { ok: true, disabled } };
   }
 
+  if (action === "delete_user") {
+    if (email === asEmail(session?.user?.email)) {
+      return { status: 400, body: { error: "You can't delete your own account" } };
+    }
+    const result = await deleteUser(email, asEmail(session?.user?.email));
+    if (!result.deleted) return { status: 404, body: { error: "User not found" } };
+    return { status: 200, body: { ok: true, ...result } };
+  }
+
   return { status: 400, body: { error: "Unknown action" } };
+}
+
+async function deleteUser(email: string, performedBy: string) {
+  const client = await getNeonPool().connect();
+  try {
+    await client.query("BEGIN");
+    const authRows = await client.query(`SELECT id FROM "user" WHERE lower(email) = $1`, [email]);
+    const portalRows = await client.query(`SELECT id FROM base44."user" WHERE lower(data->>'email') = $1`, [email]);
+    const authIds = authRows.rows.map((r) => r.id);
+    const portalIds = portalRows.rows.map((r) => String(r.id));
+    if (!authIds.length && !portalIds.length) {
+      await client.query("ROLLBACK");
+      return { deleted: false };
+    }
+
+    if (authIds.length) {
+      await client.query(`DELETE FROM verification WHERE value = ANY($1::text[])`, [authIds]);
+      await client.query(`DELETE FROM "user" WHERE id = ANY($1::text[])`, [authIds]);
+    }
+    if (portalIds.length) {
+      await client.query(`DELETE FROM base44."user" WHERE id = ANY($1::text[])`, [portalIds]);
+    }
+
+    let unlinkedPartners = 0;
+    if (portalIds.length) {
+      const partners = await client.query(
+        `SELECT id, data FROM base44.partner
+         WHERE data->>'portal_user_id' = ANY($1::text[])
+            OR (jsonb_typeof(data->'portal_user_ids') = 'array'
+                AND EXISTS (SELECT 1 FROM jsonb_array_elements_text(data->'portal_user_ids') v WHERE v = ANY($1::text[])))`,
+        [portalIds]
+      );
+      for (const row of partners.rows) {
+        const data = row.data || {};
+        const patch: Record<string, unknown> = { updated_date: new Date().toISOString() };
+        if (portalIds.includes(String(data.portal_user_id))) patch.portal_user_id = null;
+        if (Array.isArray(data.portal_user_ids)) {
+          patch.portal_user_ids = data.portal_user_ids.filter((id: unknown) => !portalIds.includes(String(id)));
+        }
+        await client.query(
+          `UPDATE base44.partner SET data = COALESCE(data, '{}'::jsonb) || $2::jsonb, updated_date = now() WHERE id = $1`,
+          [row.id, JSON.stringify(patch)]
+        );
+        unlinkedPartners++;
+      }
+    }
+
+    const logId = newId();
+    await client.query(
+      `INSERT INTO base44.activity_log (id, created_date, updated_date, data) VALUES ($1, now(), now(), $2::jsonb)`,
+      [
+        logId,
+        JSON.stringify({
+          id: logId,
+          action: "user_deleted",
+          entity_type: "User",
+          entity_id: portalIds[0] || authIds[0],
+          entity_name: email,
+          performed_by: performedBy || "unknown",
+          details: `Admin ${performedBy || "unknown"} deleted user ${email}`,
+          created_date: new Date().toISOString(),
+        }),
+      ]
+    );
+
+    await client.query("COMMIT");
+    return { deleted: true, unlinkedPartners };
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
 }
 
 export async function handleAdminUsers(req: any, res: any) {
@@ -386,7 +468,7 @@ export async function handleAdminUsers(req: any, res: any) {
     if (req.method === "POST") {
       const raw = await readBody(req);
       const body = raw ? JSON.parse(raw) : {};
-      const result = await handleAction(req, body);
+      const result = await handleAction(req, body, "session" in gate ? gate.session : undefined);
       return json(res, result.status, result.body);
     }
 

@@ -2,16 +2,20 @@ import React, { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { adminUserAction, fetchAdminUsers } from "@/lib/adminUsersApi";
 import { useToast } from "@/components/ui/use-toast";
+import { useAuth } from "@/lib/AuthContext";
+import { useImpersonation } from "@/lib/ImpersonationContext";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import {
   Copy,
+  Eye,
   KeyRound,
   Loader2,
   Mail,
   Plus,
   Search,
   Shield,
+  Trash2,
   UserCog,
 } from "lucide-react";
 
@@ -48,6 +52,10 @@ export default function AdminUsers({ embedded = false }) {
   const [creating, setCreating] = useState(false);
   const [createForm, setCreateForm] = useState({ email: "", name: "", role: "partner", partner_role: "owner", password: "" });
   const [resetResult, setResetResult] = useState(null);
+  const [deleteUser, setDeleteUser] = useState(null);
+  const { user: me } = useAuth();
+  const { startImpersonation } = useImpersonation();
+  const myEmail = String(me?.email || "").trim().toLowerCase();
 
   const { data, isLoading } = useQuery({
     queryKey: ["admin-users"],
@@ -131,6 +139,16 @@ export default function AdminUsers({ embedded = false }) {
       () => adminUserAction("update_role", { email: user.email, role, partner_role: user.partner_role }),
       `Updated ${user.email} to ${role}`
     );
+  };
+
+  const handleDelete = async () => {
+    const target = deleteUser;
+    const result = await run(
+      `delete:${target.email}`,
+      () => adminUserAction("delete_user", { email: target.email }),
+      `Deleted ${target.email}`
+    );
+    if (result) setDeleteUser(null);
   };
 
   const handleCreate = async (e) => {
@@ -310,6 +328,28 @@ export default function AdminUsers({ embedded = false }) {
                           {busyKey === `reset:${user.email}` ? <Loader2 className="w-3 h-3 animate-spin" /> : <Mail className="w-3 h-3" />}
                           Send reset
                         </button>
+                        {user.portalId && (user.role === "partner" || user.partner) && user.email !== myEmail && (
+                          <button
+                            onClick={() => startImpersonation(user.portalId)}
+                            disabled={busy}
+                            title="View the partner portal as this user (view-only)"
+                            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 text-xs text-slate-600 hover:border-amber-400 hover:text-amber-600 transition-colors disabled:opacity-50"
+                          >
+                            <Eye className="w-3 h-3" />
+                            View as
+                          </button>
+                        )}
+                        {user.email !== myEmail && (
+                          <button
+                            onClick={() => setDeleteUser(user)}
+                            disabled={busy}
+                            title="Delete user"
+                            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 text-xs text-slate-600 hover:border-red-400 hover:text-red-600 transition-colors disabled:opacity-50"
+                          >
+                            {busyKey === `delete:${user.email}` ? <Loader2 className="w-3 h-3 animate-spin" /> : <Trash2 className="w-3 h-3" />}
+                            Delete
+                          </button>
+                        )}
                       </div>
                     </td>
                   </tr>
@@ -418,6 +458,31 @@ export default function AdminUsers({ embedded = false }) {
               </Button>
             </DialogFooter>
           </form>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={!!deleteUser} onOpenChange={(open) => !open && setDeleteUser(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Delete user</DialogTitle>
+          </DialogHeader>
+          <p className="text-sm text-slate-500">
+            Permanently delete <span className="font-medium text-[#0D1B2A]">{deleteUser?.email}</span>? This removes their login,
+            password, sessions, and portal profile
+            {deleteUser?.partner?.name ? `, and unlinks them from ${deleteUser.partner.name}` : ""}. This can't be undone.
+          </p>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => setDeleteUser(null)}>Cancel</Button>
+            <Button
+              type="button"
+              variant="destructive"
+              onClick={handleDelete}
+              disabled={busyKey === `delete:${deleteUser?.email}`}
+            >
+              {busyKey === `delete:${deleteUser?.email}` && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}
+              Delete user
+            </Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
 

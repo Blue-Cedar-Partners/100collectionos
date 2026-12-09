@@ -184,6 +184,9 @@ export const auth = betterAuth({
     accountLinking: {
       enabled: true,
       trustedProviders: ["google"],
+      // Admin-created and imported users start with emailVerified=false, so the
+      // default (true) blocks them from adding Google with account_not_linked.
+      requireLocalEmailVerified: false,
     },
     // Local only: Vite is often opened as 127.0.0.1 while BETTER_AUTH_URL
     // and the Google redirect URI are localhost. Those are different cookie
