@@ -82,6 +82,9 @@ function sha256Hex(buffer: Buffer) {
   return createHash("sha256").update(buffer).digest("hex");
 }
 
+/** Hosts answering 404/410: the image is gone, so it must not be saved as a gallery URL. */
+const missingImageUrls = new Set<string>();
+
 async function fetchImageBuffer(url: string): Promise<{ buffer: Buffer; contentType: string } | null> {
   const source = String(url || "").trim();
   if (!source) return null;
@@ -94,6 +97,7 @@ async function fetchImageBuffer(url: string): Promise<{ buffer: Buffer; contentT
       redirect: "follow",
       signal: AbortSignal.timeout(20000),
     });
+    if (res.status === 404 || res.status === 410) missingImageUrls.add(source);
     if (!res.ok) return null;
     const buffer = Buffer.from(await res.arrayBuffer());
     if (!buffer.length || buffer.length > MAX_BYTES) return null;
@@ -176,7 +180,13 @@ export async function ingestRemoteImages(
         }
 
         const fetched = await fetchImageBuffer(source);
-        if (!fetched) return source;
+        if (!fetched) {
+          if (missingImageUrls.delete(source)) {
+            console.warn("[blob] image not found, skipping", source);
+            return null;
+          }
+          return source;
+        }
         const hash = sha256Hex(fetched.buffer);
         if (knownHashes.has(hash)) return null;
         knownHashes.add(hash);

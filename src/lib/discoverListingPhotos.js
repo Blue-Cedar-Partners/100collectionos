@@ -74,12 +74,12 @@ export function preferListingPhotoUrl(url) {
   if (!next) return "";
   if (isThumbnailListingPhoto(next)) return "";
   if (/assets\.guesty\.com/i.test(next)) {
+    // Transform params are short codes (w_1600, c_limit, t_default_thumb).
+    // Folder names such as listing_images_s3 also contain "_" and must be kept.
+    const transform = /\/image\/upload\/(?:[a-z]{1,4}_[^,/]+)(?:,[a-z]{1,4}_[^,/]+)*\//i;
     next = next.split("?")[0];
-    if (/\/image\/upload\/(?:[^/]+_[^/,]+(?:,[^/]+)*)\//i.test(next)) {
-      next = next.replace(
-        /\/image\/upload\/(?:[^/]+_[^/,]+(?:,[^/]+)*)\//i,
-        "/image/upload/w_1600,c_limit,q_auto,f_auto/"
-      );
+    if (transform.test(next)) {
+      next = next.replace(transform, "/image/upload/w_1600,c_limit,q_auto,f_auto/");
     } else if (
       /\/image\/upload\//i.test(next) &&
       !/\.(jpe?g|png|webp|gif|avif)(\?|$)/i.test(next)
