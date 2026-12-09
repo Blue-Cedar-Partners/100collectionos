@@ -267,7 +267,7 @@ async function upsertRemoteSupabase(record: Record<string, any>, rowId: string) 
     return { skipped: true as const, reason: "Supabase credentials missing" };
   }
 
-  const payload = {
+  const payload: Record<string, any> = {
     ...record,
     id: String(rowId),
     row_id: Number(rowId) || Date.now(),
@@ -277,21 +277,33 @@ async function upsertRemoteSupabase(record: Record<string, any>, rowId: string) 
   const existing = await supabaseRest(
     `propertiesbase44?or=(id.eq.${encodeURIComponent(String(rowId))},row_id.eq.${encodeURIComponent(String(payload.row_id))})&select=id,row_id&limit=1`
   );
-  if (Array.isArray(existing) && existing[0]) {
-    const target = existing[0].id || existing[0].row_id;
-    const patched = await supabaseRest(`propertiesbase44?id=eq.${encodeURIComponent(String(target))}`, {
-      method: "PATCH",
-      body: JSON.stringify(payload),
-    });
-    return { skipped: false as const, action: "updated", row: Array.isArray(patched) ? patched[0] : patched };
-  }
+  const target = Array.isArray(existing) && existing[0] ? existing[0].id || existing[0].row_id : null;
 
-  const created = await supabaseRest("propertiesbase44", {
-    method: "POST",
-    headers: { Prefer: "return=representation" },
-    body: JSON.stringify(payload),
-  });
-  return { skipped: false as const, action: "created", row: Array.isArray(created) ? created[0] : created };
+  // The remote table's columns drift from the Neon mirror; drop any column
+  // PostgREST rejects instead of failing the whole publish.
+  for (let attempt = 0; attempt < 10; attempt++) {
+    try {
+      if (target) {
+        const patched = await supabaseRest(`propertiesbase44?id=eq.${encodeURIComponent(String(target))}`, {
+          method: "PATCH",
+          body: JSON.stringify(payload),
+        });
+        return { skipped: false as const, action: "updated", row: Array.isArray(patched) ? patched[0] : patched };
+      }
+      const created = await supabaseRest("propertiesbase44", {
+        method: "POST",
+        headers: { Prefer: "return=representation" },
+        body: JSON.stringify(payload),
+      });
+      return { skipped: false as const, action: "created", row: Array.isArray(created) ? created[0] : created };
+    } catch (error: any) {
+      const missing = String(error?.message || "").match(/Could not find the '([^']+)' column/)?.[1];
+      if (!missing || !(missing in payload)) throw error;
+      console.warn(`[syncPropertyToSupabase] remote propertiesbase44 has no "${missing}" column; skipping it`);
+      delete payload[missing];
+    }
+  }
+  throw new Error("Supabase sync failed: too many unknown columns");
 }
 
 async function stampProperty(propertyId: string, supabaseId: string) {
