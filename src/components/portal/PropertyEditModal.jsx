@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { base44 } from "@/api/base44Client";
 import { X, Save, Send, AlertCircle } from "lucide-react";
 import { toast } from "sonner";
@@ -30,6 +30,31 @@ export default function PropertyEditModal({ property, basePropertyId, user, onCl
     notes_to_team: "",
   });
   const [saving, setSaving] = useState(false);
+  const [listsLoaded, setListsLoaded] = useState(
+    (property.amenities || []).length > 0 || (property.photo_urls || []).length > 0
+  );
+
+  const portalPropertyId = String(
+    basePropertyId || property._submission?.source_property_id ||
+    (property.id && !/^\d+$/.test(String(property.id)) ? property.id : "")
+  ).replace(/^base44:/, "");
+
+  useEffect(() => {
+    if (listsLoaded || !portalPropertyId) return;
+    let cancelled = false;
+    base44.entities.Property.get(portalPropertyId)
+      .then((p) => {
+        if (cancelled || !p) return;
+        setData((d) => ({
+          ...d,
+          amenities: d.amenities?.length ? d.amenities : (p.amenities || []),
+          photo_urls: d.photo_urls?.length ? d.photo_urls : (p.photo_urls || []),
+        }));
+        setListsLoaded(true);
+      })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [portalPropertyId, listsLoaded]);
 
   const set = (key, val) => setData(d => ({ ...d, [key]: val }));
 
@@ -44,6 +69,7 @@ export default function PropertyEditModal({ property, basePropertyId, user, onCl
       if (!resolvedId && property.id && !/^\d+$/.test(String(property.id))) {
         resolvedId = property.id;
       }
+      resolvedId = resolvedId ? String(resolvedId).replace(/^base44:/, "") : resolvedId;
       if (!resolvedId) {
         const created = await base44.entities.Property.create({
           partner_id: partnerId,
@@ -76,6 +102,7 @@ export default function PropertyEditModal({ property, basePropertyId, user, onCl
         short_summary: data.short_summary,
         amenities: data.amenities || [],
         photo_urls: data.photo_urls || [],
+        lists_loaded: listsLoaded,
         notes_to_team: data.notes_to_team,
         admin_notes: `Edit request for existing Property ID: ${resolvedId}`,
         submission_type: "edit",

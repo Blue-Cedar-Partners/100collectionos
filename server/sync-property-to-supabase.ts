@@ -315,7 +315,7 @@ export async function handleSyncPropertyToSupabase(req: any, res: any, body: any
     return json(res, 400, { error: `Unsupported sync action: ${action}` });
   }
 
-  const propertyId = asString(body?.id || body?.property_id);
+  const propertyId = asString(body?.id || body?.property_id).replace(/^base44:/, "");
   if (!propertyId && action === "sync_property") {
     return json(res, 400, { error: "Property id is required" });
   }

@@ -66,7 +66,8 @@ export default function PropertySubmissionsList() {
         propertyId = created.id;
         await base44.entities.PropertySubmission.update(s.id, { source_property_id: propertyId });
       } else if (s.submission_type === "edit") {
-        await base44.entities.Property.update(propertyId, buildPropertyEditPatch(s));
+        const current = await base44.entities.Property.get(propertyId);
+        await base44.entities.Property.update(propertyId, buildPropertyEditPatch(s, current));
       }
 
       const syncRes = await base44.functions.invoke("syncPropertyToSupabase", {

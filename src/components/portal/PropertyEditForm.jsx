@@ -48,7 +48,7 @@ export default function PropertyEditForm({ property, user, onBack, onSubmitted }
     setSaving(true);
     await base44.entities.PropertySubmission.create({
       submission_type: "edit",
-      source_property_id: property.id,
+      source_property_id: String(property.id || "").replace(/^base44:/, "") || property.id,
       partner_id: user.id,
       partner_name: property.partner_name || user.full_name,
       partner_email: user.email,

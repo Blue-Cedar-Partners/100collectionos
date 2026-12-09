@@ -80,7 +80,9 @@ export default function AdminReview() {
     await base44.entities.PropertySubmission.update(id, updates);
 
     let shouldSendEmail = false;
-    let propertyId = submission?.source_property_id || null;
+    let propertyId = submission?.source_property_id
+      ? String(submission.source_property_id).replace(/^base44:/, "")
+      : null;
     // Notify partner — with dedup: suppress if identical notification within last 5 mins
     if (submission) {
       const messages = {
@@ -142,7 +144,8 @@ export default function AdminReview() {
       // For EDIT submissions, apply approved field/photo changes first.
       if (submission.submission_type === "edit" && propertyId) {
         try {
-          const patch = buildPropertyEditPatch(submission);
+          const current = await base44.entities.Property.get(propertyId);
+          const patch = buildPropertyEditPatch(submission, current);
           await base44.entities.Property.update(propertyId, patch);
         } catch (e) {
           console.error("[approve] Property edit apply failed:", e?.message);

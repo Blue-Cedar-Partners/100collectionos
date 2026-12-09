@@ -64,14 +64,18 @@ export function buildPropertyFromSubmission(s, { source = "approval" } = {}) {
 /**
  * Builds a PARTIAL update patch for an existing Property from an EDIT
  * PropertySubmission. Only includes fields the submission actually provides
- * (non-null), so untouched fields on the Property are preserved. `amenities`
- * and `photo_urls` are always included (even as empty arrays) so partners can
- * add/remove images and amenities through the review flow.
+ * (non-null), so untouched fields on the Property are preserved.
+ *
+ * `amenities` / `photo_urls`: the edit form often opens on the public-site row,
+ * which lacks the portal lists, so an empty or partial list does not mean
+ * "remove". Lists replace the Property's only when the form loaded them
+ * (`lists_loaded`); otherwise they are merged into `current` (or skipped when
+ * `current` is not provided). An empty list is never applied.
  *
  * Unlike buildPropertyFromSubmission, this does NOT touch lifecycle fields
  * (status, onboarding_status, portal_visible) — the property keeps its state.
  */
-export function buildPropertyEditPatch(s) {
+export function buildPropertyEditPatch(s, current = null) {
   const patch = {};
   if (s.property_name) patch.property_name = s.property_name;
   if (s.property_type) patch.property_type = mapPropertyType(s.property_type);
@@ -98,8 +102,15 @@ export function buildPropertyEditPatch(s) {
   if (s.best_fit_guest) patch.best_fit_guest = s.best_fit_guest;
   if (s.design_style_notes) patch.design_style_notes = s.design_style_notes;
   if (s.listing_url) { patch.listing_url = s.listing_url; patch.vrm_url = s.listing_url; }
-  // Always include amenities + photo_urls so partners can add/remove through review
-  patch.amenities = Array.isArray(s.amenities) ? s.amenities : [];
-  patch.photo_urls = Array.isArray(s.photo_urls) ? s.photo_urls : [];
+  for (const key of ["amenities", "photo_urls"]) {
+    const submitted = Array.isArray(s[key]) ? s[key].filter(Boolean) : [];
+    if (!submitted.length) continue;
+    if (s.lists_loaded) {
+      patch[key] = submitted;
+    } else if (current) {
+      const existing = Array.isArray(current[key]) ? current[key] : [];
+      patch[key] = [...existing, ...submitted.filter((v) => !existing.includes(v))];
+    }
+  }
   return patch;
 }

@@ -107,7 +107,8 @@ export async function handleNeonEntity(req: any, res: any, entityName: string, r
   const table = `"${toSnake(entityName).replace(/"/g, '""')}"`;
   const pool = getNeonPool();
   const method = (req.method || "GET").toUpperCase();
-  const rest = (restPath || "").replace(/\/$/, "");
+  // CMS ids for portal rows are "base44:<id>"; callers sometimes pass those through.
+  const rest = decodeURIComponent((restPath || "").replace(/\/$/, "")).replace(/^base44:/, "");
 
   try {
     if (method === "GET" && (rest === "me" || rest.endsWith("/me"))) {

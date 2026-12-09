@@ -7,6 +7,7 @@ import { Search, Eye, CheckCircle, X, Building2, MessageSquare } from "lucide-re
 import { toast } from "sonner";
 import { syncPropertyGalleryImages } from "@/lib/syncPropertyGalleryImages";
 import { ingestPropertyImages } from "@/lib/propertyImagesBlob";
+import { buildPropertyEditPatch } from "@/lib/propertyMapping";
 
 // Fields to copy from the edit submission onto the source Property when approved
 const EDITABLE_FIELDS = [
@@ -62,6 +63,12 @@ export default function AdminPropertyEdits({ embedded }) {
       EDITABLE_FIELDS.forEach(f => {
         if (sub[f] !== undefined && sub[f] !== null && sub[f] !== "") patch[f] = sub[f];
       });
+      const current = await base44.entities.Property.get(sub.source_property_id).catch(() => null);
+      const listPatch = buildPropertyEditPatch(sub, current);
+      for (const key of ["amenities", "photo_urls"]) {
+        if (key in listPatch) patch[key] = listPatch[key];
+        else delete patch[key];
+      }
       await base44.entities.Property.update(sub.source_property_id, patch);
 
       // Photo changes must land on propertiesbase44.images (public site), not only photo_urls.
