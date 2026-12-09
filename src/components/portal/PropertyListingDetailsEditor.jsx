@@ -15,7 +15,7 @@ import {
   X,
 } from "lucide-react";
 import { toast } from "sonner";
-import AmenitiesEditor from "@/components/properties/AmenitiesEditor";
+import AmenitiesEditor, { AmenitiesSummary } from "@/components/properties/AmenitiesEditor";
 import {
   buildEnrichedPatch,
   readEnrichedContent,
@@ -206,9 +206,15 @@ export default function PropertyListingDetailsEditor({
             </button>
           </div>
         </div>
-      ) : hasAny ? (
+      ) : (
         <div className="space-y-6">
-          <AmenitySection title="Amenities" items={content.amenities} icon />
+          <section>
+            <h4 className="text-xs font-semibold text-[#C9A96E] uppercase tracking-wide mb-3 flex items-center gap-1.5">
+              <Wifi className="w-3.5 h-3.5" />
+              Amenities
+            </h4>
+            <AmenitiesSummary value={content.amenities} />
+          </section>
           <AmenitySection title="General Amenities" items={content.generalAmenities} />
           <AmenitySection title="Indoor Living" items={content.indoorLiving} />
           <AmenitySection title="Outdoor Living" items={content.outdoorLiving} />
@@ -296,11 +302,12 @@ export default function PropertyListingDetailsEditor({
               </div>
             </section>
           )}
+          {!hasAny && (
+            <p className="text-sm text-slate-400 italic">
+              No guest-facing amenities, rooms, neighborhood, FAQ, or reviews yet. Edit to add what visitors see on the public listing.
+            </p>
+          )}
         </div>
-      ) : (
-        <p className="text-sm text-slate-400 italic">
-          No guest-facing amenities, rooms, neighborhood, FAQ, or reviews yet. Edit to add what visitors see on the public listing.
-        </p>
       )}
     </div>
   );

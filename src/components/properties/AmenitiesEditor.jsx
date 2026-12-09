@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { Plus, X } from "lucide-react";
+import { Check, Plus, X } from "lucide-react";
 
 const AMENITY_OPTIONS = [
   "Private Pool", "Hot Tub", "Chef's Kitchen", "Ocean View", "Mountain View",
@@ -9,6 +9,51 @@ const AMENITY_OPTIONS = [
 ];
 
 const norm = (s) => (s || "").toLowerCase().trim();
+
+/** Read-only view of the same standard options, with the selected ones filled in. */
+export function AmenitiesSummary({ value = [] }) {
+  const amenities = Array.isArray(value) ? value : [];
+  const selectedSet = new Set(amenities.map(norm));
+  const standardSet = new Set(AMENITY_OPTIONS.map(norm));
+  const customAmenities = amenities.filter((a) => !standardSet.has(norm(a)));
+  const standardSelected = AMENITY_OPTIONS.filter((a) => selectedSet.has(norm(a))).length;
+
+  return (
+    <div>
+      <p className="text-[11px] text-slate-500 mb-2">
+        {standardSelected} of {AMENITY_OPTIONS.length} standard selected
+        {customAmenities.length ? ` · ${customAmenities.length} custom` : ""}
+      </p>
+      <div className="flex flex-wrap gap-2">
+        {AMENITY_OPTIONS.map((a) => {
+          const selected = selectedSet.has(norm(a));
+          return (
+            <span
+              key={a}
+              className={`inline-flex items-center gap-1 text-xs px-3 py-1.5 rounded-full border ${
+                selected
+                  ? "bg-[#0D1B2A] text-white border-[#0D1B2A]"
+                  : "border-slate-200 text-slate-400"
+              }`}
+            >
+              {selected && <Check className="w-3 h-3" />}
+              {a}
+            </span>
+          );
+        })}
+        {customAmenities.map((a) => (
+          <span
+            key={a}
+            className="inline-flex items-center gap-1 text-xs italic px-3 py-1.5 rounded-full border border-[#C9A96E]/40 bg-[#C9A96E]/5 text-[#8B6F3A]"
+          >
+            <Check className="w-3 h-3 not-italic" />
+            {a}
+          </span>
+        ))}
+      </div>
+    </div>
+  );
+}
 
 export default function AmenitiesEditor({ value = [], onChange }) {
   const [input, setInput] = useState("");
