@@ -1,5 +1,4 @@
 import { getNeonPool, json } from "./neon-db.js";
-import { hasRemoteSupabase, supabaseRest } from "./supabase-remote.js";
 import { geocodeAddressString } from "./geocode-address.js";
 import {
   asPlainObject,
@@ -355,40 +354,6 @@ export async function handleUpdatePropertyContent(req: any, res: any, body: any 
         [url, ...values, norm]
       );
       results.supabase = (rowCount || 0) > 0;
-    }
-
-    // Dual-write remote Supabase when configured
-    if (hasRemoteSupabase() && (sbId || url)) {
-      try {
-        if (sbId) {
-          await supabaseRest(
-            `propertiesbase44?or=(id.eq.${encodeURIComponent(sbId)},row_id.eq.${encodeURIComponent(sbId)})`,
-            { method: "PATCH", body: JSON.stringify(sbClean) }
-          );
-          results.supabase = true;
-        } else if (url) {
-          const norm = url.replace(/\/+$/, "").split("?")[0].split("#")[0];
-          for (const filter of [
-            `vrm_url=eq.${encodeURIComponent(url)}`,
-            `url=eq.${encodeURIComponent(url)}`,
-            `vrm_url=eq.${encodeURIComponent(norm)}`,
-            `url=eq.${encodeURIComponent(norm)}`,
-          ]) {
-            try {
-              await supabaseRest(`propertiesbase44?${filter}`, {
-                method: "PATCH",
-                body: JSON.stringify(sbClean),
-              });
-              results.supabase = true;
-              break;
-            } catch {
-              /* try next */
-            }
-          }
-        }
-      } catch (e: any) {
-        console.warn("[updatePropertyContent] remote supabase failed", e?.message || e);
-      }
     }
   }
 

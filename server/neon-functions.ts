@@ -484,156 +484,12 @@ async function handleColumnarTable(
   return json(res, 400, { error: "Unknown action" });
 }
 
-/** Careers form writes job_applications to classic Supabase; keep Neon in sync. */
-const LIVE_SUPABASE_TABLES = new Set(["job_applications"]);
-
-async function mirrorJsonTableRow(table: string, row: Record<string, any> | null | undefined) {
-  if (!row?.id) return;
-  try {
-    const pool = getNeonPool();
-    await pool.query(
-      `INSERT INTO supabase.${quoteIdent(table)} (id, data, imported_at)
-       VALUES ($1, $2::jsonb, now())
-       ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data, imported_at = now()`,
-      [String(row.id), JSON.stringify(row)]
-    );
-  } catch (error: any) {
-    console.warn(`[supabaseData] neon mirror ${table}/${row.id} failed:`, error?.message || error);
-  }
-}
-
-async function handleLiveSupabaseTable(res: any, body: any) {
-  const { table, action, id, data, filters, search, limit } = body || {};
-  const { hasRemoteSupabase, supabaseRest } = await import("./supabase-remote.js");
-  if (!hasRemoteSupabase()) {
-    return json(res, 500, { error: "Remote Supabase is not configured for live tables" });
-  }
-
-  const searchFields = TABLE_SEARCH_FIELDS[table] || [];
-  const lim = Math.min(Number(limit || 500), 5000);
-
-  if (action === "list") {
-    const params = new URLSearchParams();
-    params.set("select", "*");
-    params.set("order", "created_at.desc");
-    params.set("limit", String(lim));
-    if (filters && typeof filters === "object") {
-      for (const [k, v] of Object.entries(filters)) {
-        if (v !== undefined && v !== null && v !== "") params.set(k, `eq.${v}`);
-      }
-    }
-    if (search && searchFields.length) {
-      params.set("or", `(${searchFields.map((f) => `${f}.ilike.*${search}*`).join(",")})`);
-    }
-    const rows = (await supabaseRest(`${table}?${params.toString()}`)) || [];
-    const items = Array.isArray(rows) ? rows : [];
-    // Best-effort mirror so Neon stays usable for offline/admin tooling.
-    for (const row of items.slice(0, 100)) void mirrorJsonTableRow(table, row);
-    return json(res, 200, {
-      items: items.map((r: any) => ({
-        ...r,
-        created_date: r.created_date || r.created_at || null,
-      })),
-    });
-  }
-
-  if (action === "get") {
-    const rows = await supabaseRest(
-      `${table}?id=eq.${encodeURIComponent(String(id))}&select=*&limit=1`
-    );
-    const row = Array.isArray(rows) ? rows[0] : null;
-    if (!row) return json(res, 404, { error: "Not found" });
-    void mirrorJsonTableRow(table, row);
-    return json(res, 200, {
-      item: { ...row, created_date: row.created_date || row.created_at || null },
-    });
-  }
-
-  if (action === "create") {
-    const record = { ...(data || {}) };
-    if (!record.id) record.id = randomUUID();
-    if (!record.created_at) record.created_at = new Date().toISOString();
-    const inserted = await supabaseRest(table, {
-      method: "POST",
-      body: JSON.stringify(record),
-      headers: { Prefer: "return=representation" },
-    });
-    const row = Array.isArray(inserted) ? inserted[0] : inserted;
-    await mirrorJsonTableRow(table, row);
-    return json(res, 200, {
-      item: row ? { ...row, created_date: row.created_date || row.created_at || null } : record,
-    });
-  }
-
-  if (action === "update") {
-    const updated = await supabaseRest(
-      `${table}?id=eq.${encodeURIComponent(String(id))}`,
-      {
-        method: "PATCH",
-        body: JSON.stringify(data || {}),
-        headers: { Prefer: "return=representation" },
-      }
-    );
-    const row = Array.isArray(updated) ? updated[0] : updated;
-    if (!row) return json(res, 404, { error: "Not found" });
-    await mirrorJsonTableRow(table, row);
-    return json(res, 200, {
-      item: { ...row, created_date: row.created_date || row.created_at || null },
-    });
-  }
-
-  if (action === "delete") {
-    await supabaseRest(`${table}?id=eq.${encodeURIComponent(String(id))}`, {
-      method: "DELETE",
-    });
-    try {
-      const pool = getNeonPool();
-      await pool.query(`DELETE FROM supabase.${quoteIdent(table)} WHERE id = $1 OR data->>'id' = $1`, [
-        String(id),
-      ]);
-    } catch {
-      /* ignore neon delete miss */
-    }
-    return json(res, 200, { success: true });
-  }
-
-  if (action === "bulk_create") {
-    const items = [];
-    for (const item of data || []) {
-      const record = { ...item };
-      if (!record.id) record.id = randomUUID();
-      if (!record.created_at) record.created_at = new Date().toISOString();
-      const inserted = await supabaseRest(table, {
-        method: "POST",
-        body: JSON.stringify(record),
-        headers: { Prefer: "return=representation" },
-      });
-      const row = Array.isArray(inserted) ? inserted[0] : inserted;
-      await mirrorJsonTableRow(table, row);
-      items.push(row ? { ...row, created_date: row.created_date || row.created_at || null } : record);
-    }
-    return json(res, 200, { items, count: items.length });
-  }
-
-  return json(res, 400, { error: "Unknown action" });
-}
-
 async function handleSupabaseData(res: any, body: any) {
   const { table, action, id, data, filters, search, limit } = body || {};
   if (!table || !TABLE_SEARCH_FIELDS[table]) {
     return json(res, 400, { error: `Invalid table: ${table}` });
   }
   if (table === "vrms") return handleColumnarTable(res, "vrms", VRMS_COLUMNS, body);
-  // Website careers apps land in classic Supabase; serve those live so the
-  // portal is not stuck on a stale Neon import.
-  if (LIVE_SUPABASE_TABLES.has(table)) {
-    try {
-      return await handleLiveSupabaseTable(res, body);
-    } catch (error: any) {
-      console.error(`[supabaseData] live ${table} ${action} failed:`, error?.message || error);
-      // Fall through to Neon mirror if remote is temporarily unavailable.
-    }
-  }
   const pool = getNeonPool();
   const t = quoteIdent(table);
   const built = buildEqFilters(filters);
@@ -725,23 +581,6 @@ async function withIngestedImages(record: Record<string, any>) {
   if (!list.length) return record;
   record.images = JSON.stringify(await ingestRemoteImages(list));
   return record;
-}
-
-async function mirrorPublicPropertyRow(row: any, { wait = false }: { wait?: boolean } = {}) {
-  if (!row) return;
-  const run = async () => {
-    try {
-      const { mirrorPropertiesbase44ToRemote } = await import("./supabase-remote.js");
-      await mirrorPropertiesbase44ToRemote(row);
-    } catch (error: any) {
-      console.warn("[supabaseProperties] remote mirror failed:", error?.message || error);
-    }
-  };
-  // Status/active must reach classic Supabase (public destination pages) before
-  // we return — otherwise draft toggles look saved in the portal but stay live.
-  // Large image creates can still opt into fire-and-forget with wait:false.
-  if (wait) await run();
-  else void run();
 }
 
 function slugifyPublic(value: unknown) {
@@ -935,8 +774,6 @@ async function handleSupabaseProperties(res: any, body: any) {
       ...record,
     });
     const { rows } = await pool.query(insert.sql, insert.params);
-    // Image-heavy creates: don't block the response on remote dual-write.
-    await mirrorPublicPropertyRow(rows[0], { wait: !body.skip_image_ingest });
     try {
       const { syncPropertyRecordToCms } = await import("./sync-property-to-cms.js");
       await syncPropertyRecordToCms(fromSupabase(rows[0]), {
@@ -971,8 +808,6 @@ async function handleSupabaseProperties(res: any, body: any) {
     );
     const { rows } = await pool.query(update.sql, update.params);
     if (!rows[0]) return json(res, 404, { error: "Property not found" });
-    // Always wait on updates — status/active must hit the public site.
-    await mirrorPublicPropertyRow(rows[0], { wait: true });
 
     // Neon cms.properties is the portal/public source of truth.
     try {
@@ -1419,16 +1254,6 @@ async function handleSyncPartnerToSupabase(res: any, body: any) {
     supabaseId = id;
   }
 
-  // Public site reads classic Supabase partners.status (not Neon jsonb mirror).
-  let remotePartner: any = { skipped: true };
-  try {
-    const { mirrorPartnerToRemote } = await import("./supabase-remote.js");
-    remotePartner = await mirrorPartnerToRemote(payload, base44Id);
-  } catch (error: any) {
-    console.warn("[syncPartnerToSupabase] remote partners mirror failed:", error?.message || error);
-    remotePartner = { skipped: false, error: error?.message || String(error) };
-  }
-
   const status = String(payload.status || "").toLowerCase();
   const shouldHide = status === "inactive" || status === "paused" || status === "churned";
   let hideResult: any = null;
@@ -1477,21 +1302,10 @@ async function handleSyncPartnerToSupabase(res: any, body: any) {
         [nameVariants]
       );
 
-      const {
-        deactivatePartnerPropertiesOnRemote,
-        hidePartnerVrmsOnRemote,
-      } = await import("./supabase-remote.js");
-      const remoteProps = await deactivatePartnerPropertiesOnRemote(name);
-      const remoteVrms = [];
-      for (const variant of nameVariants) {
-        remoteVrms.push(await hidePartnerVrmsOnRemote(variant));
-      }
       hideResult = {
         neon_properties: neonProps.length,
         cms_properties: cmsProps.length,
         cms_vrms: cmsVrms.length,
-        remote_properties: remoteProps,
-        remote_vrms: remoteVrms,
       };
     } catch (error: any) {
       console.warn("[syncPartnerToSupabase] inactive hide failed:", error?.message || error);
@@ -1502,7 +1316,6 @@ async function handleSyncPartnerToSupabase(res: any, body: any) {
   return json(res, 200, {
     action: neonAction,
     supabase_id: supabaseId,
-    remote_partner: remotePartner,
     hide: hideResult,
   });
 }

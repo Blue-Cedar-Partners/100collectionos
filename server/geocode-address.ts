@@ -1,5 +1,4 @@
 import { getNeonPool, json } from "./neon-db.js";
-import { hasRemoteSupabase, supabaseRest } from "./supabase-remote.js";
 
 export type GeocodeResult = {
   latitude: number;
@@ -202,7 +201,6 @@ export async function handleGeocodePropertyAddress(req: any, res: any, body: any
       ? String(rows[0].sb_id)
       : "";
   const listingUrl = String(rows[0]?.listing_url || rows[0]?.vrm_url || "").trim();
-  const sbPayload = { address, latitude, longitude };
   let supabaseUpdated = false;
 
   if (sbId) {
@@ -224,39 +222,6 @@ export async function handleGeocodePropertyAddress(req: any, res: any, body: any
       [listingUrl, norm, address, latitude, longitude]
     );
     supabaseUpdated = (n || 0) > 0;
-  }
-
-  if (hasRemoteSupabase() && (sbId || listingUrl)) {
-    try {
-      if (sbId) {
-        await supabaseRest(
-          `propertiesbase44?or=(id.eq.${encodeURIComponent(sbId)},row_id.eq.${encodeURIComponent(sbId)})`,
-          { method: "PATCH", body: JSON.stringify(sbPayload) }
-        );
-        supabaseUpdated = true;
-      } else if (listingUrl) {
-        const norm = listingUrl.replace(/\/+$/, "").split("?")[0].split("#")[0];
-        for (const filter of [
-          `vrm_url=eq.${encodeURIComponent(listingUrl)}`,
-          `url=eq.${encodeURIComponent(listingUrl)}`,
-          `vrm_url=eq.${encodeURIComponent(norm)}`,
-          `url=eq.${encodeURIComponent(norm)}`,
-        ]) {
-          try {
-            await supabaseRest(`propertiesbase44?${filter}`, {
-              method: "PATCH",
-              body: JSON.stringify(sbPayload),
-            });
-            supabaseUpdated = true;
-            break;
-          } catch {
-            /* try next */
-          }
-        }
-      }
-    } catch (e: any) {
-      console.warn("[geocodePropertyAddress] remote supabase failed", e?.message || e);
-    }
   }
 
   // Neon cms.properties is SoT for public property pages.

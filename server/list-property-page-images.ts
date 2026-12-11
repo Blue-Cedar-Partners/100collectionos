@@ -68,12 +68,16 @@ export async function handleListPropertyPageImages(res: any, body: BrowseBody = 
 
   const cte = `
     WITH alt_by_file AS (
-      SELECT DISTINCT ON (data->>'storage_path')
-        data->>'storage_path' AS storage_path,
-        nullif(trim(data->>'alttext'), '') AS alttext
-      FROM supabase.image_metadata
-      WHERE coalesce(data->>'storage_path', '') <> ''
-      ORDER BY data->>'storage_path'
+      SELECT DISTINCT ON (k.storage_path)
+        k.storage_path,
+        nullif(trim(m.data->>'alttext'), '') AS alttext
+      FROM supabase.image_metadata m
+      CROSS JOIN LATERAL (VALUES
+        (m.data->>'storage_path'),
+        (regexp_replace(coalesce(m.data->>'public_url', ''), '^.*/', ''))
+      ) AS k(storage_path)
+      WHERE coalesce(k.storage_path, '') <> ''
+      ORDER BY k.storage_path, (nullif(trim(m.data->>'alttext'), '') IS NULL)
     ),
     imgs AS (
       SELECT
@@ -148,12 +152,16 @@ export async function handleListPropertyPageImages(res: any, body: BrowseBody = 
       `),
       pool.query(`
         WITH alt_by_file AS (
-          SELECT DISTINCT ON (data->>'storage_path')
-            data->>'storage_path' AS storage_path,
-            nullif(trim(data->>'alttext'), '') AS alttext
-          FROM supabase.image_metadata
-          WHERE coalesce(data->>'storage_path', '') <> ''
-          ORDER BY data->>'storage_path'
+          SELECT DISTINCT ON (k.storage_path)
+            k.storage_path,
+            nullif(trim(m.data->>'alttext'), '') AS alttext
+          FROM supabase.image_metadata m
+          CROSS JOIN LATERAL (VALUES
+            (m.data->>'storage_path'),
+            (regexp_replace(coalesce(m.data->>'public_url', ''), '^.*/', ''))
+          ) AS k(storage_path)
+          WHERE coalesce(k.storage_path, '') <> ''
+          ORDER BY k.storage_path, (nullif(trim(m.data->>'alttext'), '') IS NULL)
         ),
         imgs AS (
           SELECT regexp_replace(img_url, '^.*/', '') AS filename

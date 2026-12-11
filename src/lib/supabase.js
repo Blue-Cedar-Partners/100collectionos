@@ -9,33 +9,25 @@ export async function supabaseQuery(payload) {
   return res.data;
 }
 
-const SUPABASE_STORAGE_BASE = "https://fzofopsjpstovgboiyfa.supabase.co/storage/v1/object/public/images/";
-
 /**
- * Normalize a Supabase storage image reference to a loadable URL under
- * /storage/v1/object/public/images/. Handles full URLs with a stale storage
- * project host, full URLs missing the /images/ segment, and bare filenames.
+ * Returns a loadable image URL, or null for retired Supabase storage links and
+ * bare file names (those images now live in Vercel Blob via image_metadata.public_url).
  */
 export function normalizeStorageUrl(url) {
   if (!url || typeof url !== "string") return null;
-  const m = url.match(/storage\/v1\/object\/public\/(.+)$/);
-  if (m) {
-    const path = m[1];
-    const withImages = path.startsWith("images/") ? path.slice("images/".length) : path;
-    return `${SUPABASE_STORAGE_BASE}${withImages}`;
-  }
-  if (!/^https?:\/\//.test(url) && !url.includes("/")) return `${SUPABASE_STORAGE_BASE}${url}`;
-  return url;
+  const trimmed = url.trim();
+  if (!/^https?:\/\//.test(trimmed)) return null;
+  if (/supabase\.co\/storage\//.test(trimmed)) return null;
+  return trimmed;
 }
 
 /**
  * Returns the display URL for an image_metadata row.
- * Prefers storage_path (Supabase storage) over original_url.
+ * storage_path is only a file-name key (for alt text); public_url holds the Blob copy.
  */
 export function imageUrlFromMetadata(img) {
   if (!img) return null;
-  if (img.storage_path) return SUPABASE_STORAGE_BASE + img.storage_path;
-  return img.original_url || null;
+  return normalizeStorageUrl(img.public_url) || normalizeStorageUrl(img.original_url);
 }
 
 // Convenience wrappers

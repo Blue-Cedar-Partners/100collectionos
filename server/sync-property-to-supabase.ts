@@ -1,7 +1,6 @@
 import { getNeonPool, json, newId, quoteIdent } from "./neon-db.js";
 import { asPlainObject, reviewsForSync } from "../src/lib/enrichedPropertyContent.js";
 import { requireSession } from "./require-session.js";
-import { hasRemoteSupabase, supabaseRest } from "./supabase-remote.js";
 
 // Neon `supabase.propertiesbase44` stores these as jsonb (not plain text).
 const JSON_FIELDS = new Set([
@@ -262,50 +261,6 @@ async function upsertNeon(record: Record<string, any>, property: Record<string, 
   return rows[0];
 }
 
-async function upsertRemoteSupabase(record: Record<string, any>, rowId: string) {
-  if (!hasRemoteSupabase()) {
-    return { skipped: true as const, reason: "Supabase credentials missing" };
-  }
-
-  const payload: Record<string, any> = {
-    ...record,
-    id: String(rowId),
-    row_id: Number(rowId) || Date.now(),
-    created_at: record.created_at || new Date().toISOString(),
-  };
-
-  const existing = await supabaseRest(
-    `propertiesbase44?or=(id.eq.${encodeURIComponent(String(rowId))},row_id.eq.${encodeURIComponent(String(payload.row_id))})&select=id,row_id&limit=1`
-  );
-  const target = Array.isArray(existing) && existing[0] ? existing[0].id || existing[0].row_id : null;
-
-  // The remote table's columns drift from the Neon mirror; drop any column
-  // PostgREST rejects instead of failing the whole publish.
-  for (let attempt = 0; attempt < 10; attempt++) {
-    try {
-      if (target) {
-        const patched = await supabaseRest(`propertiesbase44?id=eq.${encodeURIComponent(String(target))}`, {
-          method: "PATCH",
-          body: JSON.stringify(payload),
-        });
-        return { skipped: false as const, action: "updated", row: Array.isArray(patched) ? patched[0] : patched };
-      }
-      const created = await supabaseRest("propertiesbase44", {
-        method: "POST",
-        headers: { Prefer: "return=representation" },
-        body: JSON.stringify(payload),
-      });
-      return { skipped: false as const, action: "created", row: Array.isArray(created) ? created[0] : created };
-    } catch (error: any) {
-      const missing = String(error?.message || "").match(/Could not find the '([^']+)' column/)?.[1];
-      if (!missing || !(missing in payload)) throw error;
-      console.warn(`[syncPropertyToSupabase] remote propertiesbase44 has no "${missing}" column; skipping it`);
-      delete payload[missing];
-    }
-  }
-  throw new Error("Supabase sync failed: too many unknown columns");
-}
-
 async function stampProperty(propertyId: string, supabaseId: string) {
   const pool = getNeonPool();
   await pool.query(
@@ -376,11 +331,6 @@ export async function handleSyncPropertyToSupabase(req: any, res: any, body: any
       console.warn("[syncPropertyToSupabase] cms sync failed:", error?.message || error);
     }
 
-    const remote = await upsertRemoteSupabase(record, publicId);
-    if (remote && "skipped" in remote && remote.skipped) {
-      throw new Error(remote.reason || "Supabase credentials missing — public site was not updated");
-    }
-
     return json(res, 200, {
       ok: true,
       action: "synced",
@@ -392,7 +342,6 @@ export async function handleSyncPropertyToSupabase(req: any, res: any, body: any
         destination: neonRow.destination,
         photo_count: record.photo_count || "0",
       },
-      remote,
     });
   }
 
@@ -414,13 +363,11 @@ export async function handleSyncPropertyToSupabase(req: any, res: any, body: any
   if (action === "create") {
     const neonRow = await upsertNeon({ ...record, created_at: new Date().toISOString() }, data);
     const publicId = String(neonRow.row_id || neonRow.id);
-    const remote = await upsertRemoteSupabase(record, publicId);
-    return json(res, 200, { ok: true, property: { id: publicId, ...neonRow }, remote });
+    return json(res, 200, { ok: true, property: { id: publicId, ...neonRow } });
   }
 
   const id = asString(body?.id);
   const neonRow = await upsertNeon(record, { ...data, supabase_property_id: id });
   const publicId = String(neonRow?.row_id || neonRow?.id || id || newId());
-  const remote = await upsertRemoteSupabase(record, publicId);
-  return json(res, 200, { ok: true, property: { id: publicId, ...neonRow }, remote });
+  return json(res, 200, { ok: true, property: { id: publicId, ...neonRow } });
 }

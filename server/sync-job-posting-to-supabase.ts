@@ -1,9 +1,8 @@
 /**
- * Dual-write JobPosting to classic Supabase (theonehundredcollection.com/careers)
- * and the Neon supabase.job_postings jsonb mirror.
+ * Mirror JobPosting into the Neon supabase.job_postings jsonb table.
+ * The public careers page reads base44.job_posting directly.
  */
 import { getNeonPool, newId } from "./neon-db.js";
-import { hasRemoteSupabase, supabaseRest } from "./supabase-remote.js";
 
 function jobToRemoteRow(job: Record<string, any>) {
   if (!job?.id) return null;
@@ -51,32 +50,7 @@ export async function syncJobPostingToSupabase(job: Record<string, any> | null |
     console.warn("[syncJobPosting] neon mirror failed:", error?.message || error);
   }
 
-  if (!hasRemoteSupabase()) {
-    return { skipped: true as const, reason: "Supabase credentials missing", id: row.id };
-  }
-
-  // Public careers site should only list active roles. Draft/closed are removed.
-  if (row.status !== "active") {
-    try {
-      await supabaseRest(`job_postings?id=eq.${encodeURIComponent(row.id)}`, { method: "DELETE" });
-      return { skipped: false as const, action: "unpublished" as const, id: row.id, status: row.status };
-    } catch (error: any) {
-      console.warn("[syncJobPosting] remote unpublish failed:", error?.message || error);
-      return { skipped: true as const, reason: error?.message || "unpublish failed", id: row.id };
-    }
-  }
-
-  try {
-    await supabaseRest("job_postings?on_conflict=id", {
-      method: "POST",
-      headers: { Prefer: "resolution=merge-duplicates,return=representation" },
-      body: JSON.stringify(row),
-    });
-    return { skipped: false as const, action: "upserted" as const, id: row.id, status: row.status };
-  } catch (error: any) {
-    console.warn("[syncJobPosting] remote upsert failed:", error?.message || error);
-    return { skipped: true as const, reason: error?.message || "upsert failed", id: row.id };
-  }
+  return { skipped: false as const, action: "mirrored" as const, id: row.id, status: row.status };
 }
 
 export async function deleteJobPostingFromSupabase(jobId: string) {
@@ -90,17 +64,7 @@ export async function deleteJobPostingFromSupabase(jobId: string) {
     console.warn("[syncJobPosting] neon delete failed:", error?.message || error);
   }
 
-  if (!hasRemoteSupabase()) {
-    return { skipped: true as const, reason: "Supabase credentials missing", id };
-  }
-
-  try {
-    await supabaseRest(`job_postings?id=eq.${encodeURIComponent(id)}`, { method: "DELETE" });
-    return { skipped: false as const, action: "deleted" as const, id };
-  } catch (error: any) {
-    console.warn("[syncJobPosting] remote delete failed:", error?.message || error);
-    return { skipped: true as const, reason: error?.message || "delete failed", id };
-  }
+  return { skipped: false as const, action: "deleted" as const, id };
 }
 
 /** Create admin inbox item + mark admin_notified_at (badge) for a new partner posting. */

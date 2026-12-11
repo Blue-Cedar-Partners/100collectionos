@@ -1,5 +1,4 @@
 import { getNeonPool } from "./neon-db.js";
-import { hasRemoteSupabase, supabaseRest } from "./supabase-remote.js";
 
 function parseShowcase(raw: unknown): any[] {
   if (!raw) return [];
@@ -26,14 +25,6 @@ function propertyMatchesShowcaseItem(item: any, propertyName: string, listingUrl
   const wantSlug = name.replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
   if (wantSlug && slug === wantSlug) return true;
   return false;
-}
-
-async function patchRemoteVrmShowcase(vrmId: string | number, showcase: any[]) {
-  if (!hasRemoteSupabase()) return;
-  await supabaseRest(`vrms?id=eq.${encodeURIComponent(String(vrmId))}`, {
-    method: "PATCH",
-    body: JSON.stringify({ showcase_json: showcase }),
-  });
 }
 
 function sanityConfig() {
@@ -102,7 +93,7 @@ export async function patchSanityShowcaseItem(
 
 /**
  * When a property leaves active, remove it from the partner VRM showcase
- * (Neon + classic Supabase). Also tries Sanity when a write token is configured.
+ * (Neon cms.vrms + supabase.vrms). Also tries Sanity when a write token is configured.
  */
 export async function removePropertyFromPartnerShowcase(opts: {
   partnerName?: string | null;
@@ -180,11 +171,6 @@ export async function removePropertyFromPartnerShowcase(opts: {
         `UPDATE supabase.vrms SET showcase_json = $1::jsonb, updated_at = NOW() WHERE id = $2`,
         [JSON.stringify(keep), sbVrm.id]
       );
-      try {
-        await patchRemoteVrmShowcase(sbVrm.id, keep);
-      } catch (error: any) {
-        console.warn("[showcase-visibility] remote vrms patch failed:", error?.message || error);
-      }
       removedTotal += removedKeys.length;
       remaining = keep.length;
       if (!cmsRows.length && sbVrm.sanity_id) {

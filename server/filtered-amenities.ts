@@ -1,5 +1,4 @@
 import { getNeonPool, json } from "./neon-db.js";
-import { hasRemoteSupabase, mirrorPropertiesbase44ToRemote } from "./supabase-remote.js";
 import { requireAdmin } from "./require-session.js";
 
 export const FILTERED_AMENITY_KEYS = [
@@ -420,8 +419,7 @@ async function persistFiltered(
   row: Record<string, any>,
   amenities: FilteredAmenityKey[],
   petPolicyUrl: string | null,
-  baseId: string | null,
-  { mirrorRemote = true }: { mirrorRemote?: boolean } = {}
+  baseId: string | null
 ) {
   const payload = JSON.stringify(amenities);
   const { rows } = await pool.query(
@@ -480,19 +478,6 @@ async function persistFiltered(
   } catch (e: any) {
     console.warn("[filteredAmenities] cms sync failed:", e?.message || e);
   }
-
-  if (mirrorRemote && rows[0] && hasRemoteSupabase()) {
-    try {
-      await mirrorPropertiesbase44ToRemote({
-        ...rows[0],
-        filtered_amenities: amenities,
-        pet_policy_url: petPolicyUrl || rows[0].pet_policy_url,
-      });
-    } catch (e: any) {
-      console.warn("[filteredAmenities] remote mirror failed:", e?.message || e);
-    }
-  }
-
   return rows[0] || null;
 }
 
@@ -572,9 +557,7 @@ export async function handleBackfillFilteredAmenities(req: any, res: any, body: 
     const petPolicyUrl = base?.pet_policy_url || row.pet_policy_url || null;
 
     if (!dryRun) {
-      await persistFiltered(pool, row, amenities, petPolicyUrl, base?.baseId || null, {
-        mirrorRemote: body?.mirror_remote !== false,
-      });
+      await persistFiltered(pool, row, amenities, petPolicyUrl, base?.baseId || null);
       updated += 1;
     }
 

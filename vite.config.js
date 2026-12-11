@@ -24,6 +24,7 @@ function betterAuthDevPlugin() {
       const { auth } = await import("./server/auth.ts");
       const { handleNeonEntity } = await import("./server/neon-entities.ts");
       const { handleAdminUsers } = await import("./server/admin-users.ts");
+      const { handleJobApplicationResume } = await import("./server/job-application-resume.ts");
       const { handleBlobUpload, handleImageIngest } = await import("./server/blob-http.ts");
       const { handlePortalAccess } = await import("./server/portal-access.ts");
       const { handleMainSiteApplicationWebhook } = await import("./server/main-site-application.ts");
@@ -37,6 +38,10 @@ function betterAuthDevPlugin() {
         const pathname = url.split("?")[0] || "";
         if (pathname === "/api/admin/users") {
           return handleAdminUsers(req, res);
+        }
+        if (pathname === "/api/admin/resume") {
+          req.url = url;
+          return handleJobApplicationResume(req, res);
         }
         if (pathname === "/api/blob/upload") {
           return handleBlobUpload(req, res);
