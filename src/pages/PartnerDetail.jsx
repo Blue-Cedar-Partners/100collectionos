@@ -1,14 +1,14 @@
-import React, { useState, useMemo } from "react";
+import React, { useState } from "react";
 import { sb } from "@/lib/supabase";
 import { base44 } from "@/api/base44Client";
 import { managePartnerDirectory } from "@/lib/partnerDirectory";
 import { useToast } from "@/components/ui/use-toast";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { createPageUrl } from "@/utils";
 import {
-  ArrowLeft, Building2, FileText, Image, CreditCard, CheckSquare,
-  MessageSquare, ClipboardCheck, Activity, Mail, Phone, MapPin, Calendar, Edit2,
+  ArrowLeft, Building2, CreditCard,
+  Mail, Phone, MapPin, Calendar, Edit2,
   Pencil, Check, X, Info, RefreshCw, ExternalLink, Plus, Send, Archive, Trash2
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -199,15 +199,8 @@ export default function PartnerDetail() {
         b44Rows = [];
       }
 
-      const norm = (u) => (u ? String(u).replace(/\/+$/, "").split("?")[0].split("#")[0] : "");
-      const b44ById = new Map();
-      const b44ByUrl = new Map();
-      for (const p of b44Rows) {
-        if (p?.id) b44ById.set(String(p.id), p);
-        for (const u of [p.listing_url, p.vrm_url].filter(Boolean).map(norm)) {
-          if (u && !b44ByUrl.has(u)) b44ByUrl.set(u, p);
-        }
-      }
+      const { indexPropertiesForMatch, matchIndexedProperty } = await import("@/lib/propertyIdentity");
+      const b44Index = indexPropertiesForMatch(b44Rows);
 
       const combined = cmsRows.map((cms) => {
         const b44Id =
@@ -215,12 +208,7 @@ export default function PartnerDetail() {
           (String(cms.id || "").startsWith("base44:")
             ? String(cms.id).replace(/^base44:/, "")
             : null);
-        const b44 =
-          (b44Id && b44ById.get(String(b44Id))) ||
-          (cms.listing_url && b44ByUrl.get(norm(cms.listing_url))) ||
-          (cms.vrm_url && b44ByUrl.get(norm(cms.vrm_url))) ||
-          (cms.url && b44ByUrl.get(norm(cms.url))) ||
-          null;
+        const b44 = matchIndexedProperty(cms, b44Index);
         const displayName = cms.property_name || cms.name || b44?.property_name || "";
         return {
           ...cms,
@@ -484,7 +472,14 @@ export default function PartnerDetail() {
               action: "update",
               id: p._supabaseRowId || p.supabase_property_id || undefined,
               url: p.listing_url || p.vrm_url || undefined,
-              data: { status: "inactive", active: false, portal_visible: false },
+              data: {
+                status: "inactive",
+                active: false,
+                portal_visible: false,
+                property_name: p.property_name || p.name,
+                name: p.property_name || p.name,
+                base44_property_id: p.b44_id || p.base44_property_id || p.id,
+              },
             })
           )
       );

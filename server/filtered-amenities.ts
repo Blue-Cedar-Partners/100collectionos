@@ -1,5 +1,6 @@
 import { getNeonPool, json } from "./neon-db.js";
 import { requireAdmin } from "./require-session.js";
+import { pickMatchingPropertyRow } from "../src/lib/propertyIdentity.js";
 
 export const FILTERED_AMENITY_KEYS = [
   "pet_friendly",
@@ -394,11 +395,12 @@ async function loadBaseAmenitiesMap(pool: ReturnType<typeof getNeonPool>) {
   const { rows } = await pool.query(`
     SELECT id, data->>'amenities' AS amenities, data->>'supabase_property_id' AS sb_id,
            data->>'listing_url' AS listing_url, data->>'vrm_url' AS vrm_url,
-           data->>'pet_policy_url' AS pet_policy_url
+           data->>'pet_policy_url' AS pet_policy_url,
+           data->>'property_name' AS property_name
     FROM base44.property
   `);
   const bySbId = new Map<string, { amenities: string[]; pet_policy_url: string | null; baseId: string }>();
-  const byUrl = new Map<string, { amenities: string[]; pet_policy_url: string | null; baseId: string }>();
+  const byUrl = new Map<string, Array<{ amenities: string[]; pet_policy_url: string | null; baseId: string; property_name: string; listing_url: string; vrm_url: string; id: string }>>();
   const norm = (u: string) => u.replace(/\/+$/, "").split("?")[0].split("#")[0];
   for (const row of rows) {
     const amenities = parseJsonArray(row.amenities);
@@ -406,10 +408,19 @@ async function loadBaseAmenitiesMap(pool: ReturnType<typeof getNeonPool>) {
       amenities,
       pet_policy_url: row.pet_policy_url || null,
       baseId: String(row.id),
+      property_name: String(row.property_name || ""),
+      listing_url: String(row.listing_url || ""),
+      vrm_url: String(row.vrm_url || ""),
+      id: String(row.id),
     };
     if (row.sb_id) bySbId.set(String(row.sb_id), entry);
-    if (row.listing_url) byUrl.set(norm(String(row.listing_url)), entry);
-    if (row.vrm_url) byUrl.set(norm(String(row.vrm_url)), entry);
+    for (const raw of [row.listing_url, row.vrm_url]) {
+      if (!raw) continue;
+      const key = norm(String(raw));
+      const list = byUrl.get(key) || [];
+      list.push(entry);
+      byUrl.set(key, list);
+    }
   }
   return { bySbId, byUrl, norm };
 }
@@ -525,11 +536,18 @@ export async function handleBackfillFilteredAmenities(req: any, res: any, body: 
   let aiUsed = 0;
 
   for (const row of rows) {
-    const base =
-      bySbId.get(String(row.id)) ||
-      (row.url ? byUrl.get(norm(String(row.url))) : null) ||
-      (row.vrm_url ? byUrl.get(norm(String(row.vrm_url))) : null) ||
-      null;
+    const urlCandidates = [
+      ...(row.url ? byUrl.get(norm(String(row.url))) || [] : []),
+      ...(row.vrm_url ? byUrl.get(norm(String(row.vrm_url))) || [] : []),
+    ];
+    const urlMatch = pickMatchingPropertyRow(urlCandidates, {
+      property_name: row.name,
+      name: row.name,
+      listing_url: row.vrm_url || row.url,
+      vrm_url: row.vrm_url || row.url,
+      supabase_property_id: String(row.id),
+    });
+    const base = bySbId.get(String(row.id)) || urlMatch || null;
     const baseAmenities = base?.amenities || [];
     let amenities = inferFilteredAmenities(row, baseAmenities);
     let usedAi = false;

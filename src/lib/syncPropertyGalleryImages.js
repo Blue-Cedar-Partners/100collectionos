@@ -57,7 +57,12 @@ export async function syncPropertyGalleryImages({
     const res = await base44.functions.invoke("supabaseProperties", {
       action: "update",
       id,
-      data: imagePayload,
+      data: {
+        ...imagePayload,
+        property_name: seed.property_name || seed.name,
+        name: seed.property_name || seed.name,
+        base44_property_id: propertyId,
+      },
       url: lookup || undefined,
     });
     const err = invokeError(res);
@@ -83,6 +88,10 @@ export async function syncPropertyGalleryImages({
         const found = await base44.functions.invoke("supabaseProperties", {
           action: "get_by_url",
           url: lookup,
+          name: seed.property_name || seed.name,
+          property_name: seed.property_name || seed.name,
+          base44_property_id: propertyId,
+          supabase_property_id: sbId || undefined,
         });
         const existing = found.data?.property || found?.property;
         if (existing?.id != null) return String(existing.id);

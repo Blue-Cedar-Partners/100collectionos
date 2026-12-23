@@ -164,7 +164,12 @@ export default function PartnerPropertiesTab({ properties, partnerId, partner, s
           action: "update",
           id: sbId || undefined,
           url: lookupUrl || undefined,
-          data: sbPayload,
+          data: {
+            ...sbPayload,
+            property_name: prop.property_name || prop.name,
+            name: prop.property_name || prop.name,
+            base44_property_id: prop.b44_id || prop.base44_property_id || prop.id,
+          },
         });
         const sbBody = sbRes?.data || sbRes;
         if (sbBody?.error) throw new Error(sbBody.error);

@@ -8,6 +8,10 @@ import {
   resolvePropDescriptionForCms,
   reviewsForSync,
 } from "../src/lib/enrichedPropertyContent.js";
+import {
+  normalizeListingUrl,
+  pickMatchingPropertyRow,
+} from "../src/lib/propertyIdentity.js";
 
 /** cms.properties columns that must bind as jsonb (node-pg JS arrays are NOT jsonb). */
 const CMS_JSONB_COLUMNS = new Set([
@@ -165,8 +169,8 @@ export async function syncPropertyRecordToCms(
       ? true
       : asBool(source.portal_visible) ?? (status ? false : null);
 
-  // Prefer the partner listing / VRM URL for identity matching. fromSupabase maps
-  // `listing_url` to the public site path (`url`), which does not match portal rows.
+  // Partner listing / VRM URL is stored on the row, but it is not a unique
+  // identity — two properties can share the same booking URL.
   const listingUrl =
     asString(source.vrm_url) ||
     asString(source.listing_url) ||
@@ -391,20 +395,46 @@ export async function syncPropertyRecordToCms(
 
   const pool = getNeonPool();
   const ids = [cmsId, base44Id, supabaseId, listingUrl].filter(Boolean) as string[];
+  const incomingIdentity = {
+    cmsId,
+    base44Id,
+    supabaseId,
+    property_name: name,
+    name,
+    listing_url: listingUrl,
+    vrm_url: asString(source.vrm_url) || listingUrl,
+    url: asString(source.url),
+  };
 
-  const { rows: existing } = await pool.query(
-    `SELECT id FROM cms.properties
+  const identitySelect = `SELECT id, base44_property_id, supabase_property_id, name, property_name,
+            listing_url, vrm_url, url
+     FROM cms.properties`;
+
+  const { rows: identityRows } = await pool.query(
+    `${identitySelect}
      WHERE ($1::text IS NOT NULL AND id = $1)
         OR ($2::text IS NOT NULL AND (id = 'base44:' || $2 OR base44_property_id = $2))
         OR ($3::text IS NOT NULL AND (id = 'supabase:' || $3 OR supabase_property_id = $3))
-        OR ($4::text IS NOT NULL AND (listing_url = $4 OR vrm_url = $4 OR url = $4))
-     ORDER BY CASE WHEN id LIKE 'base44:%' THEN 0 ELSE 1 END
-     LIMIT 1`,
-    [cmsId, base44Id, supabaseId, listingUrl]
+     ORDER BY CASE WHEN id LIKE 'base44:%' THEN 0 ELSE 1 END`,
+    [cmsId, base44Id, supabaseId]
   );
 
-  if (existing[0]?.id) {
-    let targetId = String(existing[0].id);
+  let matched = pickMatchingPropertyRow(identityRows, incomingIdentity) || identityRows[0] || null;
+
+  // Legacy rows may lack ids. Fall back to URL only when the candidate is the
+  // same property (no conflicting base44 id, and a compatible name).
+  if (!matched && listingUrl) {
+    const normalizedUrl = normalizeListingUrl(listingUrl);
+    const { rows: urlRows } = await pool.query(
+      `${identitySelect}
+       WHERE listing_url IN ($1, $2) OR vrm_url IN ($1, $2) OR url IN ($1, $2)`,
+      [listingUrl, normalizedUrl || listingUrl]
+    );
+    matched = pickMatchingPropertyRow(urlRows, incomingIdentity);
+  }
+
+  if (matched?.id) {
+    let targetId = String(matched.id);
     // Canonical CMS id is base44:{id}. If we matched a supabase:* twin but have a
     // Base44 id, rekey onto the canonical row and drop the old twin.
     if (cmsId && targetId !== cmsId && cmsId.startsWith("base44:")) {
@@ -415,8 +445,8 @@ export async function syncPropertyRecordToCms(
       if (canon[0]?.id) {
         // Canonical already exists — update it, then delete the matched twin.
         targetId = cmsId;
-        if (targetId !== existing[0].id) {
-          await pool.query(`DELETE FROM cms.properties WHERE id = $1`, [existing[0].id]);
+        if (targetId !== matched.id) {
+          await pool.query(`DELETE FROM cms.properties WHERE id = $1`, [matched.id]);
         }
       } else {
         await pool.query(

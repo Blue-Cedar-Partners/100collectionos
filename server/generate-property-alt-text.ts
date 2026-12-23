@@ -1,5 +1,6 @@
 import { getNeonPool, json } from "./neon-db.js";
 import { requireAdmin, requireSession } from "./require-session.js";
+import { pickMatchingPropertyRow } from "../src/lib/propertyIdentity.js";
 
 const VISION_PROMPT =
   "Describe this property photo concisely for accessibility alt text. Focus on what is visible: the room or outdoor space, key features, lighting, and atmosphere. Keep it under 125 characters. Do not start with 'Image of' or 'Photo of'. Return only the description.";
@@ -117,8 +118,10 @@ export async function loadExistingAltsFromTables(
   try {
     const base44Id = String(data?.id || "").trim();
     const supabaseId = String(data?.supabase_property_id || "").trim();
+    const listingUrl = String(data?.listing_url || data?.vrm_url || "").trim();
     const { rows: cmsRows } = await pool.query(
-      `SELECT photo_alt_texts
+      `SELECT id, base44_property_id, supabase_property_id, name, property_name,
+              listing_url, vrm_url, url, photo_alt_texts
        FROM cms.properties
        WHERE ($1::text <> '' AND (id = 'base44:' || $1 OR base44_property_id = $1))
           OR ($2::text <> '' AND (id = 'supabase:' || $2 OR supabase_property_id = $2))
@@ -128,9 +131,23 @@ export async function loadExistingAltsFromTables(
          WHEN id LIKE 'supabase:%' THEN 1
          ELSE 2
        END`,
-      [base44Id, supabaseId, String(data?.listing_url || data?.vrm_url || "").trim()]
+      [base44Id, supabaseId, listingUrl]
     );
-    for (const row of cmsRows) {
+    const incoming = {
+      base44Id,
+      supabaseId,
+      property_name: data?.property_name || data?.name,
+      listing_url: listingUrl,
+      vrm_url: listingUrl,
+    };
+    const identityRows = cmsRows.filter(
+      (row) =>
+        (base44Id && (row.id === `base44:${base44Id}` || row.base44_property_id === base44Id)) ||
+        (supabaseId && (row.id === `supabase:${supabaseId}` || row.supabase_property_id === supabaseId))
+    );
+    const urlMatch = identityRows.length ? null : pickMatchingPropertyRow(cmsRows, incoming);
+    const matchedRows = identityRows.length ? identityRows : urlMatch ? [urlMatch] : [];
+    for (const row of matchedRows) {
       const alts = asStringArray(row.photo_alt_texts);
       for (let i = 0; i < out.length; i++) {
         if (out[i]) continue;

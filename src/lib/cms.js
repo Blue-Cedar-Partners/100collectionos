@@ -12,7 +12,7 @@ export async function cmsQuery(payload) {
 export const cms = {
   list: (table, filters, search, limit, opts = {}) =>
     cmsQuery({ table, action: "list", filters, search, limit, ...opts }),
-  get: (table, id) => cmsQuery({ table, action: "get", id }),
+  get: (table, id, extra = {}) => cmsQuery({ table, action: "get", id, ...extra }),
   create: (table, data) => cmsQuery({ table, action: "create", data }),
   update: (table, id, data) => cmsQuery({ table, action: "update", id, data }),
   delete: (table, id) => cmsQuery({ table, action: "delete", id }),

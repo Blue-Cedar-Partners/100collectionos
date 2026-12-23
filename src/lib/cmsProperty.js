@@ -147,15 +147,32 @@ export function getActiveCountForPartner(counts, partner) {
   return Math.max(byName, byNorm, byId);
 }
 
-export async function getCmsProperty(ids) {
+export async function getCmsProperty(ids, expected = {}) {
   const { cms } = await import("@/lib/cms");
+  const {
+    incomingBase44Id,
+    looksLikeListingUrl,
+    namesConflict,
+    rowBase44Id,
+  } = await import("@/lib/propertyIdentity");
   const candidates = (Array.isArray(ids) ? ids : [ids]).filter(Boolean);
+  const expectedBase44Id = incomingBase44Id(expected) || String(expected.base44_property_id || expected.base44Id || "").trim();
   for (const id of candidates) {
     try {
-      const res = await cms.get("properties", id);
+      const res = await cms.get("properties", id, {
+        name: expected.property_name || expected.name,
+        property_name: expected.property_name || expected.name,
+        base44_property_id: expectedBase44Id || undefined,
+        supabase_property_id: expected.supabase_property_id || expected.supabaseId || undefined,
+      });
       const item = res?.item || res?.data || res;
+      if (!item || item.error || res?.error) continue;
       const normalized = normalizeCmsProperty(item);
-      if (normalized) return normalized;
+      if (!normalized) continue;
+      const rowId = rowBase44Id(normalized);
+      if (expectedBase44Id && rowId && rowId !== expectedBase44Id) continue;
+      if (looksLikeListingUrl(id) && namesConflict(expected, normalized)) continue;
+      return normalized;
     } catch {
       // try next id
     }

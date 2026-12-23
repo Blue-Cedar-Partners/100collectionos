@@ -20,7 +20,10 @@ function propertyMatchesShowcaseItem(item: any, propertyName: string, listingUrl
   if (name && itemName === name) return true;
   const link = String(item?.propertyLink || "").replace(/\/+$/, "").toLowerCase();
   const url = String(listingUrl || "").replace(/\/+$/, "").toLowerCase();
-  if (url && link && (link === url || link.includes(url) || url.includes(link))) return true;
+  // A shared booking URL is not enough to identify a showcase row.
+  if (url && link && (link === url || link.includes(url) || url.includes(link))) {
+    if (!name || !itemName || itemName === name) return true;
+  }
   const slug = String(item?.slug?.current || item?.slug || "").toLowerCase();
   const wantSlug = name.replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
   if (wantSlug && slug === wantSlug) return true;

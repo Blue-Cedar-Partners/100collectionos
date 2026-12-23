@@ -11,6 +11,7 @@
     "lint:fix": "eslint . --fix",
     "typecheck": "tsc -p ./jsconfig.json",
     "preview": "vite preview",
+    "test": "node --test src/lib/*.test.js",
     "auth:migrate": "npx @better-auth/cli migrate --yes",
     "import:base44": "node scripts/import-base44-to-neon.mjs",
     "import:supabase": "node scripts/import-supabase-to-neon.mjs",

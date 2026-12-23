@@ -10,6 +10,10 @@ import {
   mergePropDescription,
   reviewsForSync,
 } from "../src/lib/enrichedPropertyContent.js";
+import {
+  normalizeListingUrl,
+  pickMatchingPropertyRow,
+} from "../src/lib/propertyIdentity.js";
 
 const CMS_TABLES = new Set(["destinations", "vrms", "properties"]);
 
@@ -280,14 +284,47 @@ export async function handleCmsData(req: any, res: any, body: any = {}) {
     }
 
     if (action === "get") {
+      const idValue = String(id || "");
+      if (table === "properties") {
+        const bareId = idValue.replace(/^(base44|supabase):/, "");
+        const { rows: identityRows } = await pool.query(
+          `SELECT * FROM cms.properties
+           WHERE id = $1 OR slug = $1
+              OR base44_property_id = $1 OR supabase_property_id = $1
+              OR id = 'base44:' || $2 OR id = 'supabase:' || $2
+              OR base44_property_id = $2 OR supabase_property_id = $2
+           ORDER BY CASE WHEN id LIKE 'base44:%' THEN 0 ELSE 1 END
+           LIMIT 1`,
+          [idValue, bareId]
+        );
+        if (identityRows[0]) return json(res, 200, { item: identityRows[0] });
+
+        // URL lookup is a last resort for legacy rows. A shared booking URL
+        // must not return a different property.
+        const normalized = normalizeListingUrl(idValue);
+        const { rows: urlRows } = await pool.query(
+          `SELECT * FROM cms.properties
+           WHERE url IN ($1, $2) OR vrm_url IN ($1, $2) OR listing_url IN ($1, $2)`,
+          [idValue, normalized || idValue]
+        );
+        const matched = pickMatchingPropertyRow(urlRows, {
+          listing_url: idValue,
+          vrm_url: idValue,
+          url: idValue,
+          property_name: body?.name || body?.property_name,
+          name: body?.name || body?.property_name,
+          base44_property_id: body?.base44_property_id,
+          supabase_property_id: body?.supabase_property_id,
+        });
+        if (!matched) return json(res, 404, { error: "Not found" });
+        return json(res, 200, { item: matched });
+      }
+
       let sql = `SELECT * FROM ${tableSql} WHERE id = $1 OR slug = $1`;
       if (table === "destinations") sql += ` OR base44_destination_id = $1`;
-      if (table === "properties") {
-        sql += ` OR base44_property_id = $1 OR supabase_property_id = $1 OR url = $1 OR vrm_url = $1`;
-      }
       if (table === "vrms") sql += ` OR partner_name = $1 OR sanity_id = $1`;
       sql += ` LIMIT 1`;
-      const { rows } = await pool.query(sql, [String(id)]);
+      const { rows } = await pool.query(sql, [idValue]);
       if (!rows[0]) return json(res, 404, { error: "Not found" });
       return json(res, 200, { item: rows[0] });
     }

@@ -50,27 +50,40 @@ export default function PropertyDetail() {
           const res = await base44.functions.invoke("supabaseProperties", { action: "get", id });
           const sb = res?.data?.property || res?.property;
           const urls = [sb?.vrm_url, sb?.listing_url, sb?.url].filter(Boolean);
+          const { pickMatchingPropertyRow } = await import("@/lib/propertyIdentity");
           for (const url of urls) {
             try {
               const byListing = await base44.entities.Property.filter({ listing_url: url });
-              if (byListing?.[0]) {
-                if (!byListing[0].supabase_property_id && sb?.id) {
-                  base44.entities.Property.update(byListing[0].id, {
+              const listingMatch = pickMatchingPropertyRow(byListing || [], {
+                property_name: sb?.name,
+                name: sb?.name,
+                listing_url: url,
+                supabase_property_id: sb?.id,
+              });
+              if (listingMatch) {
+                if (!listingMatch.supabase_property_id && sb?.id) {
+                  base44.entities.Property.update(listingMatch.id, {
                     supabase_property_id: String(sb.id),
                   }).catch(() => {});
                 }
-                return byListing[0];
+                return listingMatch;
               }
             } catch { /* continue */ }
             try {
               const byVrm = await base44.entities.Property.filter({ vrm_url: url });
-              if (byVrm?.[0]) {
-                if (!byVrm[0].supabase_property_id && sb?.id) {
-                  base44.entities.Property.update(byVrm[0].id, {
+              const vrmMatch = pickMatchingPropertyRow(byVrm || [], {
+                property_name: sb?.name,
+                name: sb?.name,
+                listing_url: url,
+                supabase_property_id: sb?.id,
+              });
+              if (vrmMatch) {
+                if (!vrmMatch.supabase_property_id && sb?.id) {
+                  base44.entities.Property.update(vrmMatch.id, {
                     supabase_property_id: String(sb.id),
                   }).catch(() => {});
                 }
-                return byVrm[0];
+                return vrmMatch;
               }
             } catch { /* continue */ }
           }
@@ -106,7 +119,14 @@ export default function PropertyDetail() {
         return res.data?.property || null;
       }
       if (lookupUrl) {
-        const res = await base44.functions.invoke("supabaseProperties", { action: "get_by_url", url: lookupUrl });
+        const res = await base44.functions.invoke("supabaseProperties", {
+          action: "get_by_url",
+          url: lookupUrl,
+          name: baseProperty?.property_name || submission?.property_name,
+          property_name: baseProperty?.property_name || submission?.property_name,
+          base44_property_id: baseProperty?.id,
+          supabase_property_id: hasSbId ? sbId : undefined,
+        });
         return res.data?.property || null;
       }
       // No Base44 entity — try the URL id directly as a Supabase property ID

@@ -2,11 +2,11 @@ import React, { useState, useCallback, useEffect, useRef } from "react";
 import { sb, imageUrlFromMetadata, normalizeStorageUrl } from "@/lib/supabase";
 import { getImageUrl } from "@/lib/imageUrl";
 import { base44 } from "@/api/base44Client";
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 import { createPageUrl } from "@/utils";
 import {
-  ArrowLeft, MapPin, Bed, Bath, Users as UsersIcon, ExternalLink, Link as LinkIcon, Check, X, Archive, RotateCcw, Sparkles
+  ArrowLeft, MapPin, ExternalLink, Link as LinkIcon, Check, X, Archive, RotateCcw, Sparkles
 } from "lucide-react";
 import { usePropertyAltTexts, buildAltTextMap, getGalleryAlt, resolveSavedAlt } from "@/hooks/usePropertyAltTexts";
 import { useToast } from "@/components/ui/use-toast";
@@ -15,7 +15,6 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import StatusBadge from "../components/shared/StatusBadge";
 import { useExistingMarkets } from "../components/shared/MarketSelect";
 import RelatedEntitiesTab from "../components/partners/RelatedEntitiesTab";
 import PropertyImagesTab from "../components/properties/PropertyImagesTab";
@@ -296,7 +295,12 @@ export default function PropertyDetail() {
         hasSbId ? `supabase:${sbId}` : null,
         hasSbId ? String(sbId) : null,
         lookupUrl || null,
-      ]);
+      ], {
+        property_name: baseProperty?.property_name,
+        name: baseProperty?.property_name,
+        base44_property_id: propertyId,
+        supabase_property_id: hasSbId ? String(sbId) : null,
+      });
     },
     enabled: !!propertyId && !isLoadingBase,
   });
