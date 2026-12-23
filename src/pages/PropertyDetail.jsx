@@ -24,6 +24,13 @@ import RewritePropertyTextDialog from "../components/properties/RewritePropertyT
 import PropertyListingDetailsEditor from "../components/portal/PropertyListingDetailsEditor";
 import PetFriendlyToggle from "../components/properties/PetFriendlyToggle";
 import { asPlainObject, reviewsForSync } from "@/lib/enrichedPropertyContent";
+import {
+  cmsStoredCount,
+  parseCountFieldSave,
+  scrapedCountHint,
+  scrapedCountsFromNotes,
+  storedCountDisplay,
+} from "@/lib/propertyCountFields";
 import { format } from "date-fns";
 import { useMemo } from "react";
 import SeoCharCount, { SEO_DESCRIPTION_LIMIT, SEO_TITLE_LIMIT } from "@/components/admin/SeoCharCount";
@@ -127,6 +134,7 @@ function EditableField({ label, value, onSave, type = "text", options = null, mu
   const save = () => { onSave(draft === "" ? null : draft); setEditing(false); };
   const emptyDisplay = placeholder || "—";
   const counted = editing ? draft : value;
+  const hasValue = value != null && value !== "";
 
   const labelRow = (marginClass) => {
     if (charLimit == null) {
@@ -197,9 +205,26 @@ function EditableField({ label, value, onSave, type = "text", options = null, mu
   return (
     <div className={`group cursor-pointer ${className}`} onClick={start}>
       {labelRow("mb-0.5")}
-      <p className={`text-sm font-medium mt-0.5 border-b border-transparent group-hover:border-dashed group-hover:border-gray-300 transition-all ${value ? "text-gray-900" : "text-gray-300 italic"} ${multiline ? "whitespace-pre-wrap" : ""}`}>
-        {options ? (options.find(o => o.value === value)?.label ?? value ?? "—") : (value || emptyDisplay)}
+      <p className={`text-sm font-medium mt-0.5 border-b border-transparent group-hover:border-dashed group-hover:border-gray-300 transition-all ${hasValue ? "text-gray-900" : "text-gray-300 italic"} ${multiline ? "whitespace-pre-wrap" : ""}`}>
+        {options ? (options.find(o => o.value === value)?.label ?? value ?? "—") : (hasValue ? value : emptyDisplay)}
       </p>
+    </div>
+  );
+}
+
+function ScrapedCountHint({ stored, scraped, onUse }) {
+  const hint = scrapedCountHint(stored, scraped);
+  if (hint == null) return null;
+  return (
+    <div className="mt-1" onClick={(e) => e.stopPropagation()}>
+      <p className="text-[11px] text-amber-700">Not saved. Scraped listing has {hint}.</p>
+      <button
+        type="button"
+        onClick={onUse}
+        className="text-[11px] font-medium text-[#0D1B2A] hover:underline"
+      >
+        Use scraped: {hint}
+      </button>
     </div>
   );
 }
@@ -472,6 +497,19 @@ export default function PropertyDetail() {
       } catch {}
     }
   }, [hasSbId, sbId, cmsQueryKey, cmsPropertyRow, propertyId, queryClient, baseProperty, isLoadingCms]);
+
+  const saveCount = useCallback((field) => async (value) => {
+    const parsed = parseCountFieldSave(value);
+    if (!parsed.ok) {
+      toast({
+        variant: "destructive",
+        title: "Invalid number",
+        description: "Enter a number, or leave the field blank to clear it.",
+      });
+      return;
+    }
+    await save(field)(parsed.value);
+  }, [save, toast]);
 
   // Save address + geocode (Nominatim → Mapbox) onto Base44 Property and propertiesbase44.
   const [isGeocoding, setIsGeocoding] = useState(false);
@@ -881,9 +919,11 @@ export default function PropertyDetail() {
     plainNotes = null;
   }
 
-  const scrapedBedrooms = parsedNotes?.sleepingArrangements?.total?.bedrooms;
-  const scrapedBathrooms = parsedNotes?.bathrooms?.count;
-  const scrapedSleeps = parsedNotes?.overview?.sleeps;
+  const scrapedCounts = scrapedCountsFromNotes(parsedNotes);
+  const storedBedrooms = cmsStoredCount(cmsPropertyRow, property, "bedrooms");
+  const storedBathrooms = cmsStoredCount(cmsPropertyRow, property, "bathrooms");
+  const storedHalfBathrooms = cmsStoredCount(cmsPropertyRow, property, "half_bathrooms");
+  const storedSleeps = cmsStoredCount(cmsPropertyRow, property, "sleeps", ["occupancy"]);
   const scrapedSubtitle = parsedNotes?.subtitle;
   const scrapedStyle = parsedNotes?.overview?.style;
   const scrapedBestFor = Array.isArray(parsedNotes?.overview?.bestFor) ? parsedNotes.overview.bestFor : [];
@@ -1078,15 +1118,27 @@ export default function PropertyDetail() {
             onSave={save("property_type")}
             options={propertyTypeOptions}
           />
-          <EditableField label="Bedrooms" value={property.bedrooms != null ? String(property.bedrooms) : (scrapedBedrooms ? String(scrapedBedrooms) : null)} onSave={(v) => save("bedrooms")(v ? Number(v) : null)} type="number" />
-          <EditableField label="Bathrooms" value={property.bathrooms != null ? String(property.bathrooms) : (scrapedBathrooms ? String(scrapedBathrooms) : null)} onSave={(v) => save("bathrooms")(v ? Number(v) : null)} type="number" />
-          <EditableField
-            label="Half Bathrooms"
-            value={property.half_bathrooms != null && property.half_bathrooms !== "" ? String(property.half_bathrooms) : null}
-            onSave={(v) => save("half_bathrooms")(v === "" || v == null ? null : Number(v))}
-            type="number"
-          />
-          <EditableField label="Sleeps" value={property.sleeps != null ? String(property.sleeps) : (scrapedSleeps ? String(scrapedSleeps) : null)} onSave={(v) => save("sleeps")(v ? Number(v) : null)} type="number" />
+          <div>
+            <EditableField label="Bedrooms" value={storedCountDisplay(storedBedrooms)} onSave={saveCount("bedrooms")} type="number" />
+            <ScrapedCountHint stored={storedBedrooms} scraped={scrapedCounts.bedrooms} onUse={() => saveCount("bedrooms")(scrapedCounts.bedrooms)} />
+          </div>
+          <div>
+            <EditableField label="Bathrooms" value={storedCountDisplay(storedBathrooms)} onSave={saveCount("bathrooms")} type="number" />
+            <ScrapedCountHint stored={storedBathrooms} scraped={scrapedCounts.bathrooms} onUse={() => saveCount("bathrooms")(scrapedCounts.bathrooms)} />
+          </div>
+          <div>
+            <EditableField
+              label="Half Bathrooms"
+              value={storedCountDisplay(storedHalfBathrooms)}
+              onSave={saveCount("half_bathrooms")}
+              type="number"
+            />
+            <ScrapedCountHint stored={storedHalfBathrooms} scraped={scrapedCounts.half_bathrooms} onUse={() => saveCount("half_bathrooms")(scrapedCounts.half_bathrooms)} />
+          </div>
+          <div>
+            <EditableField label="Sleeps" value={storedCountDisplay(storedSleeps)} onSave={saveCount("sleeps")} type="number" />
+            <ScrapedCountHint stored={storedSleeps} scraped={scrapedCounts.sleeps} onUse={() => saveCount("sleeps")(scrapedCounts.sleeps)} />
+          </div>
           <EditableField
             label="Photography Status"
             value={property.photography_status}
