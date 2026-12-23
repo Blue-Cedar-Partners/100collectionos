@@ -1,5 +1,6 @@
 import { getNeonPool, json, newId, quoteIdent } from "./neon-db.js";
 import { asPlainObject, reviewsForSync } from "../src/lib/enrichedPropertyContent.js";
+import { pickMatchingPropertyRow } from "../src/lib/propertyIdentity.js";
 import { requireSession } from "./require-session.js";
 
 // Neon `supabase.propertiesbase44` stores these as jsonb (not plain text).
@@ -211,17 +212,25 @@ async function upsertNeon(record: Record<string, any>, property: Record<string, 
   if (listingUrl) {
     const normalized = listingUrl.replace(/\/+$/, "").split("?")[0];
     const { rows: existing } = await pool.query(
-      `SELECT id, row_id FROM supabase.propertiesbase44
-       WHERE vrm_url IN ($1, $2) OR url IN ($1, $2)
-       LIMIT 1`,
+      `SELECT id, row_id, source_id, name, url, vrm_url
+       FROM supabase.propertiesbase44
+       WHERE vrm_url IN ($1, $2) OR url IN ($1, $2)`,
       [listingUrl, normalized]
     );
-    if (existing[0]) {
+    const matched = pickMatchingPropertyRow(existing, {
+      base44Id: asString(property.id) || asString(property.base44_property_id),
+      supabaseId: sbId,
+      property_name: asString(property.property_name) || asString(property.name),
+      name: asString(property.property_name) || asString(property.name),
+      listing_url: listingUrl,
+      vrm_url: listingUrl,
+    });
+    if (matched?.id) {
       const { rows } = await pool.query(
         `UPDATE supabase.propertiesbase44 SET ${sqlAssignments(cols, 2)}
          WHERE id = $1
          RETURNING id, row_id, name, url, vrm_url, photo_count, destination`,
-        [existing[0].id, ...values]
+        [matched.id, ...values]
       );
       return rows[0];
     }

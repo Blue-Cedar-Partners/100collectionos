@@ -41,16 +41,25 @@ async function loadProperty(rawId: string, hints: Record<string, unknown> = {}) 
   const urls = [hints.listing_url, hints.vrm_url, hints.url]
     .map((u) => asString(u))
     .filter(Boolean);
+  const hintName = asString(hints.property_name);
   for (const url of urls) {
     const { rows } = await pool.query(
       `SELECT id, data FROM base44.property
-       WHERE data->>'listing_url' = $1 OR data->>'vrm_url' = $1
-       LIMIT 1`,
+       WHERE data->>'listing_url' = $1 OR data->>'vrm_url' = $1`,
       [url]
     );
-    if (rows[0]) {
-      const data = rows[0].data && typeof rows[0].data === "object" ? rows[0].data : {};
-      return { id: rows[0].id, data: { ...data, id: rows[0].id } };
+    const candidates = rows.map((row) => {
+      const data = row.data && typeof row.data === "object" ? row.data : {};
+      return { ...data, id: row.id };
+    });
+    const { pickMatchingPropertyRow } = await import("../src/lib/propertyIdentity.js");
+    const matched = pickMatchingPropertyRow(candidates, {
+      property_name: hintName,
+      listing_url: url,
+      vrm_url: url,
+    });
+    if (matched) {
+      return { id: matched.id, data: { ...matched, id: matched.id } };
     }
   }
 

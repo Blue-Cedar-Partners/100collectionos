@@ -15,6 +15,7 @@ import SyncToSupabaseButton from "../components/shared/SyncToSupabaseButton";
 import PropertyFilters from "../components/shared/PropertyFilters";
 import ArchiveConfirmModal from "../components/properties/ArchiveConfirmModal";
 import { useToast } from "@/components/ui/use-toast";
+import { indexPropertiesForMatch, matchIndexedProperty } from "@/lib/propertyIdentity";
 
 const linkScansStarted = new Set();
 
@@ -48,28 +49,12 @@ export default function Properties() {
     queryKey: ["properties-b44"],
     queryFn: () => fetchAllProperties(),
   });
-  const b44ByMatchKey = React.useMemo(() => {
-    const m = new Map();
-    for (const p of baseProperties) {
-      const sbId = p.supabase_property_id;
-      if (sbId && sbId !== "null" && sbId !== "undefined") m.set(`id:${sbId}`, p);
-      m.set(`b44:${p.id}`, p);
-      const url = p.vrm_url || p.listing_url;
-      if (url) m.set(`url:${url}`, p);
-    }
-    return m;
-  }, [baseProperties]);
+  const b44Index = React.useMemo(
+    () => indexPropertiesForMatch(baseProperties),
+    [baseProperties]
+  );
   const properties = React.useMemo(() => cmsProperties.map((cms) => {
-    const b44Id = cms.base44_property_id;
-    const sbId = cms.supabase_property_id;
-    const match =
-      (b44Id && b44ByMatchKey.get(`b44:${b44Id}`)) ||
-      (String(cms.id || "").startsWith("base44:") &&
-        b44ByMatchKey.get(`b44:${String(cms.id).replace(/^base44:/, "")}`)) ||
-      (sbId && b44ByMatchKey.get(`id:${sbId}`)) ||
-      (cms.vrm_url && b44ByMatchKey.get(`url:${cms.vrm_url}`)) ||
-      (cms.listing_url && b44ByMatchKey.get(`url:${cms.listing_url}`)) ||
-      null;
+    const match = matchIndexedProperty(cms, b44Index);
     const displayName =
       match?.property_name ||
       cms.property_name ||
@@ -98,9 +83,9 @@ export default function Properties() {
         (match?.status === "inactive" ? "inactive" : null) ||
         (cms.status === "inactive" ? "inactive" : null),
       archived_by_user_id: cms.archived_by_user_id || match?.archived_by_user_id || null,
-      supabase_property_id: sbId || null,
+      supabase_property_id: cms.supabase_property_id || match?.supabase_property_id || null,
     };
-  }), [cmsProperties, b44ByMatchKey]);
+  }), [cmsProperties, b44Index]);
   propertiesRef.current = properties;
 
   const { data: partners = [] } = useQuery({

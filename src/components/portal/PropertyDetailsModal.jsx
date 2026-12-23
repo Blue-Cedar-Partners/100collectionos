@@ -29,7 +29,12 @@ export default function PropertyDetailsModal({ property, onClose }) {
             action: "update",
             id: sbId || undefined,
             url: lookupUrl || undefined,
-            data,
+            data: {
+              ...data,
+              property_name: data.property_name || property.property_name,
+              name: data.property_name || property.property_name,
+              base44_property_id: property.id,
+            },
           })
           .catch((e) => console.warn("[PropertyDetailsModal] neon mirror failed", e?.message || e));
       }

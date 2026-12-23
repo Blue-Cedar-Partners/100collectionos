@@ -189,7 +189,8 @@ export async function handleGeocodePropertyAddress(req: any, res: any, body: any
   const { rows } = await pool.query(
     `SELECT data->>'supabase_property_id' AS sb_id,
             data->>'listing_url' AS listing_url,
-            data->>'vrm_url' AS vrm_url
+            data->>'vrm_url' AS vrm_url,
+            data->>'property_name' AS property_name
      FROM base44.property
      WHERE id = $1 OR data->>'id' = $1
      LIMIT 1`,
@@ -214,14 +215,32 @@ export async function handleGeocodePropertyAddress(req: any, res: any, body: any
   }
 
   if (!supabaseUpdated && listingUrl) {
-    const norm = listingUrl.replace(/\/+$/, "").split("?")[0].split("#")[0];
-    const { rowCount: n } = await pool.query(
-      `UPDATE supabase.propertiesbase44
-       SET address = $3, latitude = $4, longitude = $5
-       WHERE vrm_url IN ($1, $2) OR url IN ($1, $2)`,
-      [listingUrl, norm, address, latitude, longitude]
+    const { pickMatchingPropertyRow, normalizeListingUrl } = await import(
+      "../src/lib/propertyIdentity.js"
     );
-    supabaseUpdated = (n || 0) > 0;
+    const norm = normalizeListingUrl(listingUrl) || listingUrl;
+    const { rows: urlRows } = await pool.query(
+      `SELECT id, row_id, source_id, name, url, vrm_url
+       FROM supabase.propertiesbase44
+       WHERE vrm_url IN ($1, $2) OR url IN ($1, $2)`,
+      [listingUrl, norm]
+    );
+    const matched = pickMatchingPropertyRow(urlRows, {
+      base44Id: propertyId,
+      supabaseId: sbId,
+      property_name: rows[0]?.property_name,
+      listing_url: listingUrl,
+      vrm_url: listingUrl,
+    });
+    if (matched?.id) {
+      const { rowCount: n } = await pool.query(
+        `UPDATE supabase.propertiesbase44
+         SET address = $2, latitude = $3, longitude = $4
+         WHERE id = $1`,
+        [matched.id, address, latitude, longitude]
+      );
+      supabaseUpdated = (n || 0) > 0;
+    }
   }
 
   // Neon cms.properties is SoT for public property pages.
@@ -234,6 +253,7 @@ export async function handleGeocodePropertyAddress(req: any, res: any, body: any
         address,
         latitude,
         longitude,
+        property_name: rows[0]?.property_name || undefined,
         listing_url: listingUrl || undefined,
         vrm_url: listingUrl || undefined,
         supabase_property_id: sbId || undefined,

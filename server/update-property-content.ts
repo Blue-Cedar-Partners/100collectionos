@@ -7,6 +7,10 @@ import {
   mergePropDescriptionFillMissing,
   reviewsForSync,
 } from "../src/lib/enrichedPropertyContent.js";
+import {
+  normalizeListingUrl,
+  pickMatchingPropertyRow,
+} from "../src/lib/propertyIdentity.js";
 
 /**
  * Partner-facing direct property content update (no approval queue).
@@ -104,24 +108,48 @@ export async function handleUpdatePropertyContent(req: any, res: any, body: any 
     baseRow = rows[0]?.data && typeof rows[0].data === "object" ? rows[0].data : null;
   }
 
-  const contentIds = [basePropertyId, supabaseRowId, supabaseUrl]
-    .filter(Boolean)
-    .map((value) => String(value));
+  const contentIds = [
+    basePropertyId ? String(basePropertyId) : "",
+    basePropertyId ? `base44:${basePropertyId}` : "",
+    supabaseRowId ? String(supabaseRowId) : "",
+    supabaseRowId ? `supabase:${supabaseRowId}` : "",
+  ].filter(Boolean);
   let cmsRow: Record<string, any> | null = null;
   if (contentIds.length) {
     const { rows } = await pool.query(
-      `SELECT propdescription, reviews, text, description
+      `SELECT id, base44_property_id, supabase_property_id, name, property_name,
+              listing_url, vrm_url, url, propdescription, reviews, text, description
        FROM cms.properties
        WHERE id = ANY($1::text[])
           OR base44_property_id = ANY($1::text[])
-          OR supabase_property_id = ANY($1::text[])
-          OR url = ANY($1::text[])
-          OR vrm_url = ANY($1::text[])
-          OR listing_url = ANY($1::text[])
-       LIMIT 1`,
+          OR supabase_property_id = ANY($1::text[])`,
       [contentIds]
     );
-    cmsRow = rows[0] || null;
+    cmsRow =
+      pickMatchingPropertyRow(rows, {
+        base44Id: basePropertyId,
+        supabaseId: supabaseRowId,
+        property_name: baseRow?.property_name,
+        listing_url: supabaseUrl || baseRow?.listing_url || baseRow?.vrm_url,
+      }) || rows[0] || null;
+  }
+  if (!cmsRow && supabaseUrl) {
+    const lookupUrl = String(supabaseUrl);
+    const normalized = normalizeListingUrl(lookupUrl) || lookupUrl;
+    const { rows } = await pool.query(
+      `SELECT id, base44_property_id, supabase_property_id, name, property_name,
+              listing_url, vrm_url, url, propdescription, reviews, text, description
+       FROM cms.properties
+       WHERE url IN ($1, $2) OR vrm_url IN ($1, $2) OR listing_url IN ($1, $2)`,
+      [lookupUrl, normalized]
+    );
+    cmsRow = pickMatchingPropertyRow(rows, {
+      base44Id: basePropertyId,
+      supabaseId: supabaseRowId,
+      property_name: baseRow?.property_name,
+      listing_url: lookupUrl,
+      vrm_url: lookupUrl,
+    });
   }
 
   let writeDescription = description !== undefined;
@@ -153,13 +181,20 @@ export async function handleUpdatePropertyContent(req: any, res: any, body: any 
     const urlGuess = String(supabaseUrl || baseRow?.listing_url || baseRow?.vrm_url || "");
     if (sbIdGuess || urlGuess) {
       const { rows } = await pool.query(
-        `SELECT propdescription, reviews FROM supabase.propertiesbase44
+        `SELECT id, row_id, source_id, name, url, vrm_url, propdescription, reviews
+         FROM supabase.propertiesbase44
          WHERE ($1::text <> '' AND (id::text = $1 OR row_id::text = $1))
-            OR ($2::text <> '' AND (vrm_url = $2 OR url = $2))
-         LIMIT 1`,
+            OR ($2::text <> '' AND (vrm_url = $2 OR url = $2))`,
         [sbIdGuess, urlGuess]
       );
-      sbStored = rows[0] || null;
+      sbStored =
+        pickMatchingPropertyRow(rows, {
+          base44Id: basePropertyId,
+          supabaseId: sbIdGuess,
+          property_name: baseRow?.property_name,
+          listing_url: urlGuess,
+          vrm_url: urlGuess,
+        }) || null;
     }
   }
   const sbMerged = descriptionPatch
@@ -346,14 +381,29 @@ export async function handleUpdatePropertyContent(req: any, res: any, body: any 
 
     const url = resolvedListingUrl.trim();
     if (!results.supabase && url) {
-      const norm = url.replace(/\/+$/, "").split("?")[0].split("#")[0];
-      const { rowCount } = await pool.query(
-        `UPDATE supabase.propertiesbase44
-         SET ${setClauses}
-         WHERE vrm_url = $1 OR url = $1 OR vrm_url = $${values.length + 2} OR url = $${values.length + 2}`,
-        [url, ...values, norm]
+      const norm = normalizeListingUrl(url) || url;
+      const { rows: urlRows } = await pool.query(
+        `SELECT id, row_id, source_id, name, url, vrm_url
+         FROM supabase.propertiesbase44
+         WHERE vrm_url IN ($1, $2) OR url IN ($1, $2)`,
+        [url, norm]
       );
-      results.supabase = (rowCount || 0) > 0;
+      const matched = pickMatchingPropertyRow(urlRows, {
+        base44Id: basePropertyId,
+        supabaseId: sbId,
+        property_name: baseRow?.property_name,
+        listing_url: url,
+        vrm_url: url,
+      });
+      if (matched?.id) {
+        const { rowCount } = await pool.query(
+          `UPDATE supabase.propertiesbase44
+           SET ${setClauses}
+           WHERE id = $1`,
+          [matched.id, ...values]
+        );
+        results.supabase = (rowCount || 0) > 0;
+      }
     }
   }
 
@@ -453,8 +503,9 @@ export async function handleUpdatePropertyContent(req: any, res: any, body: any 
     const values = Object.values(cmsPatch);
     const ids = [
       basePropertyId ? String(basePropertyId) : "",
+      basePropertyId ? `base44:${basePropertyId}` : "",
       supabaseRowId ? String(supabaseRowId) : "",
-      resolvedListingUrl || "",
+      supabaseRowId ? `supabase:${supabaseRowId}` : "",
     ].filter(Boolean);
 
     if (ids.length) {
@@ -463,13 +514,36 @@ export async function handleUpdatePropertyContent(req: any, res: any, body: any 
          SET ${setClauses}
          WHERE id = ANY($1::text[])
             OR base44_property_id = ANY($1::text[])
-            OR supabase_property_id = ANY($1::text[])
-            OR url = ANY($1::text[])
-            OR vrm_url = ANY($1::text[])
-            OR listing_url = ANY($1::text[])`,
+            OR supabase_property_id = ANY($1::text[])`,
         [ids, ...values]
       );
       results.cms = (rowCount || 0) > 0;
+    }
+
+    if (!results.cms && resolvedListingUrl) {
+      const lookupUrl = resolvedListingUrl.trim();
+      const normalized = normalizeListingUrl(lookupUrl) || lookupUrl;
+      const { rows: urlRows } = await pool.query(
+        `SELECT id, base44_property_id, supabase_property_id, name, property_name,
+                listing_url, vrm_url, url
+         FROM cms.properties
+         WHERE url IN ($1, $2) OR vrm_url IN ($1, $2) OR listing_url IN ($1, $2)`,
+        [lookupUrl, normalized]
+      );
+      const matched = pickMatchingPropertyRow(urlRows, {
+        base44Id: basePropertyId,
+        supabaseId: supabaseRowId,
+        property_name: baseRow?.property_name,
+        listing_url: lookupUrl,
+        vrm_url: lookupUrl,
+      });
+      if (matched?.id) {
+        const { rowCount } = await pool.query(
+          `UPDATE cms.properties SET ${setClauses} WHERE id = $1`,
+          [matched.id, ...values]
+        );
+        results.cms = (rowCount || 0) > 0;
+      }
     }
   }
 

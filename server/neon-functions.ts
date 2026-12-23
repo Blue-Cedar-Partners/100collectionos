@@ -8,6 +8,10 @@ import { handleSendResendEmail } from "./send-resend-email.js";
 import { handleCheckPropertyLinks } from "./check-property-links.js";
 import { handleSyncPropertyToSupabase } from "./sync-property-to-supabase.js";
 import { asPlainObject, parseReviewList, reviewsForSync } from "../src/lib/enrichedPropertyContent.js";
+import {
+  normalizeListingUrl,
+  pickMatchingPropertyRow,
+} from "../src/lib/propertyIdentity.js";
 import { randomUUID } from "node:crypto";
 
 const TABLE_SEARCH_FIELDS: Record<string, string[]> = {
@@ -735,7 +739,7 @@ async function handleSupabaseProperties(res: any, body: any) {
   if (action === "get_by_url") {
     const lookupUrl = url || data?.url || id;
     if (!lookupUrl) return json(res, 400, { error: "url required" });
-    const normalized = String(lookupUrl).replace(/\/+$/, "").split("?")[0].split("#")[0];
+    const normalized = normalizeListingUrl(lookupUrl) || String(lookupUrl).replace(/\/+$/, "").split("?")[0].split("#")[0];
     const { rows } = await pool.query(
       `${rowSql}
        WHERE vrm_url IN ($1, $2) OR url IN ($1, $2)
@@ -743,8 +747,16 @@ async function handleSupabaseProperties(res: any, body: any) {
        LIMIT 20`,
       [String(lookupUrl), normalized, `${normalized}%`]
     );
-    const pick = rows.find((r) => parseImages(r.images).length > 0) || rows[0];
-    return json(res, 200, { property: pick ? fromSupabase(pick) : null });
+    const matched = pickMatchingPropertyRow(rows, {
+      listing_url: lookupUrl,
+      vrm_url: lookupUrl,
+      url: lookupUrl,
+      property_name: body?.name || body?.property_name || data?.property_name || data?.name,
+      name: body?.name || body?.property_name || data?.name || data?.property_name,
+      base44_property_id: body?.base44_property_id || data?.base44_property_id,
+      supabase_property_id: body?.supabase_property_id || data?.supabase_property_id,
+    });
+    return json(res, 200, { property: matched ? fromSupabase(matched) : null });
   }
 
   if (action === "create") {
@@ -797,14 +809,50 @@ async function handleSupabaseProperties(res: any, body: any) {
       if (!record.photo_count) record.photo_count = String(imageList.length);
     }
     if (!Object.keys(record).length) return json(res, 400, { error: "No updatable fields" });
-    // Match canonical id/row_id, legacy source_id (portal often stores the old
-    // numeric id), or listing URL — otherwise gallery reorder 404s and never
-    // reaches cms.properties.
+    // Match canonical id/row_id or legacy source_id first. Listing URL is not
+    // unique, so it is only used when the candidate row is the same property.
+    const idValue = String(id || "");
+    let targetId = "";
+    if (idValue) {
+      const { rows: idRows } = await pool.query(
+        `SELECT id, row_id, source_id, name, url, vrm_url
+         FROM supabase.propertiesbase44
+         WHERE id = $1 OR row_id::text = $1 OR source_id::text = $1
+         LIMIT 1`,
+        [idValue]
+      );
+      if (idRows[0]?.id) targetId = String(idRows[0].id);
+    }
+    if (!targetId && url) {
+      const lookupUrl = String(url);
+      const normalized = normalizeListingUrl(lookupUrl) || lookupUrl;
+      const { rows: urlRows } = await pool.query(
+        `SELECT id, row_id, source_id, name, url, vrm_url
+         FROM supabase.propertiesbase44
+         WHERE url IN ($1, $2) OR vrm_url IN ($1, $2)`,
+        [lookupUrl, normalized]
+      );
+      const matched = pickMatchingPropertyRow(urlRows, {
+        listing_url: lookupUrl,
+        vrm_url: lookupUrl,
+        property_name: data?.property_name || data?.name,
+        name: data?.name || data?.property_name,
+        base44_property_id:
+          data?.base44_property_id ||
+          (idValue && !/^\d+$/.test(idValue) && !/^https?:\/\//i.test(idValue)
+            ? idValue.replace(/^base44:/, "")
+            : undefined),
+        supabase_property_id:
+          data?.supabase_property_id || (/^\d+$/.test(idValue) ? idValue : undefined),
+      });
+      if (matched?.id) targetId = String(matched.id);
+    }
+    if (!targetId) return json(res, 404, { error: "Property not found" });
     const update = buildUpdate(
       "supabase.propertiesbase44",
       record,
-      "id = $1 OR row_id::text = $1 OR source_id::text = $1 OR url = $2 OR vrm_url = $2",
-      [String(id || ""), String(url || "")]
+      "id = $1",
+      [targetId]
     );
     const { rows } = await pool.query(update.sql, update.params);
     if (!rows[0]) return json(res, 404, { error: "Property not found" });
