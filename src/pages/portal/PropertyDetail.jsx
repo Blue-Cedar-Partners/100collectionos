@@ -11,7 +11,7 @@ import PropertyListingDetailsEditor from "../../components/portal/PropertyListin
 import PetFriendlyToggle from "@/components/properties/PetFriendlyToggle";
 import OffboardingModal from "../../components/portal/OffboardingModal";
 import SupabaseImagesGallery from "@/components/properties/SupabaseImagesGallery";
-import { normalizeStorageUrl, imageUrlFromMetadata } from "@/lib/supabase";
+import { imageUrlFromMetadata } from "@/lib/supabase";
 import { useCurrentUser } from "@/lib/useCurrentUser";
 import { usePropertyImages } from "@/hooks/usePropertyImages";
 import { usePropertyAltTexts } from "@/hooks/usePropertyAltTexts";
@@ -20,6 +20,7 @@ import {
   AlertCircle, Home as HomeIcon, Tag, Settings,
 } from "lucide-react";
 import { asPlainObject, reviewsForSync } from "@/lib/enrichedPropertyContent";
+import { displayGalleryUrls } from "@/lib/cmsPropertyGallery";
 
 export default function PropertyDetail() {
   const { id } = useParams();
@@ -176,23 +177,18 @@ export default function PropertyDetail() {
   const listingUrl = property?.listing_url || property?.vrm_url;
   const { data: metadataImages = [] } = usePropertyImages(listingUrl);
 
-  // Build gallery URLs: Supabase images → Base44 photo_urls → property_image → metadata images
+  // Saved gallery wins. Metadata only seeds a property that has never stored photos.
   const galleryUrls = useMemo(() => {
-    const urls = [];
-    const seen = new Set();
-    const add = (url) => {
-      if (!url) return;
-      const normalized = normalizeStorageUrl(url) || url;
-      if (normalized && !seen.has(normalized)) {
-        seen.add(normalized);
-        urls.push(url);
-      }
-    };
-    if (Array.isArray(property?.images)) property.images.forEach(add);
-    if (Array.isArray(property?.photo_urls)) property.photo_urls.forEach(add);
-    if (property?.property_image) add(property.property_image);
-    metadataImages.forEach((img) => add(imageUrlFromMetadata(img)));
-    return urls;
+    const savedList = Array.isArray(property?.images) && property.images.length
+      ? property.images
+      : Array.isArray(property?.photo_urls) && property.photo_urls.length
+        ? property.photo_urls
+        : null;
+    return displayGalleryUrls({
+      saved: savedList,
+      fallbacks: property?.property_image ? [property.property_image] : [],
+      metadataUrls: metadataImages.map((img) => imageUrlFromMetadata(img)).filter(Boolean),
+    });
   }, [property, metadataImages]);
 
   // Fill any missing photo alt texts when the partner opens the property
@@ -374,7 +370,7 @@ export default function PropertyDetail() {
           </div>
           <SupabaseImagesGallery
             images={galleryUrls}
-            photoUrls={property?.photo_urls || baseProperty?.photo_urls || []}
+            photoUrls={galleryUrls}
             photoAltTexts={resolvedPhotoAltTexts}
             propertyName={propertyName || "Property"}
             supabasePropertyId={supabaseRowId ? String(supabaseRowId) : null}

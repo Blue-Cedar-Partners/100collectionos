@@ -9,6 +9,7 @@ import {
   reviewsForSync,
 } from "../src/lib/enrichedPropertyContent.js";
 import { pickSyncedAliasedText } from "../src/lib/cmsPropertyText.js";
+import { parseGalleryUrls } from "../src/lib/cmsPropertyGallery.js";
 import {
   normalizeListingUrl,
   pickMatchingPropertyRow,
@@ -370,16 +371,11 @@ export async function syncPropertyRecordToCms(
   }
 
   // Gallery order for the public site (cms.properties.images is authoritative).
-  // Prefer the field the caller actually sent so reorder/delete persists.
+  // An explicit empty list is a delete-all, not a cue to revive photo_urls.
   let gallery: string[] | null = null;
-  if (source.images !== undefined) gallery = asPhotoList(source.images);
-  else if (source.photo_urls !== undefined) gallery = asPhotoList(source.photo_urls);
-  else if (source.vrm_images !== undefined) gallery = asPhotoList(source.vrm_images);
-  // Full public rows always include `images` (often []); if empty, fall back to photo_urls.
-  if (gallery && gallery.length === 0 && source.photo_urls !== undefined) {
-    const fromPhotos = asPhotoList(source.photo_urls);
-    if (fromPhotos && fromPhotos.length) gallery = fromPhotos;
-  }
+  if (source.images !== undefined) gallery = parseGalleryUrls(source.images) || [];
+  else if (source.photo_urls !== undefined) gallery = parseGalleryUrls(source.photo_urls) || [];
+  else if (source.vrm_images !== undefined) gallery = parseGalleryUrls(source.vrm_images) || [];
   if (gallery) {
     patch.images = gallery;
     patch.vrm_images = gallery;

@@ -1,13 +1,14 @@
 import React, { useMemo } from "react";
 import { ImageIcon } from "lucide-react";
-import { normalizeStorageUrl, imageUrlFromMetadata } from "@/lib/supabase";
+import { imageUrlFromMetadata } from "@/lib/supabase";
 import { usePropertyImages } from "@/hooks/usePropertyImages";
+import { displayGalleryUrls } from "@/lib/cmsPropertyGallery";
 import SupabaseImagesGallery from "./SupabaseImagesGallery";
 
 /**
  * Admin Images tab.
- * Always edits via propertiesbase44.images (and mirrors Property.photo_urls).
- * Seeds the gallery from Supabase images, then photo_urls, then image_metadata.
+ * A saved CMS gallery is the only source of truth. Metadata and Base44
+ * photo_urls seed the editor only when no gallery has been stored yet.
  */
 export default function PropertyImagesTab({
   listingUrl,
@@ -20,26 +21,24 @@ export default function PropertyImagesTab({
   seedProperty,
   sbQueryKey,
   onSupabaseId,
+  galleryStored = false,
 }) {
   const { data: metadataImagesData } = usePropertyImages(listingUrl);
   const metadataImages = Array.isArray(metadataImagesData) ? metadataImagesData : [];
 
   const galleryImages = useMemo(() => {
-    const urls = [];
-    const seen = new Set();
-    const add = (raw) => {
-      const url = String(raw || "").trim();
-      if (!url) return;
-      const norm = normalizeStorageUrl(url) || url;
-      if (seen.has(norm)) return;
-      seen.add(norm);
-      urls.push(url);
-    };
-    (Array.isArray(propertyImages) ? propertyImages : []).forEach(add);
-    (Array.isArray(photoUrls) ? photoUrls : []).forEach(add);
-    metadataImages.forEach((img) => add(imageUrlFromMetadata(img)));
-    return urls;
-  }, [propertyImages, photoUrls, metadataImages]);
+    const metadataUrls = metadataImages
+      .map((img) => imageUrlFromMetadata(img))
+      .filter(Boolean);
+    return displayGalleryUrls({
+      saved: galleryStored ? propertyImages : null,
+      fallbacks: [
+        ...(Array.isArray(propertyImages) ? propertyImages : []),
+        ...(Array.isArray(photoUrls) ? photoUrls : []),
+      ],
+      metadataUrls,
+    });
+  }, [propertyImages, photoUrls, metadataImages, galleryStored]);
 
   const canEdit = Boolean(propertyId || supabasePropertyId || listingUrl);
 
@@ -55,7 +54,7 @@ export default function PropertyImagesTab({
   return (
     <SupabaseImagesGallery
       images={galleryImages}
-      photoUrls={photoUrls}
+      photoUrls={galleryImages}
       photoAltTexts={photoAltTexts}
       propertyName={propertyName}
       supabasePropertyId={supabasePropertyId}

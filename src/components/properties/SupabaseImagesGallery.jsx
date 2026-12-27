@@ -110,6 +110,8 @@ export default function SupabaseImagesGallery({
     queryClient.invalidateQueries({ queryKey: ["supabase-property", sbQueryKey] });
     queryClient.invalidateQueries({ queryKey: ["propertiesbase44"] });
     queryClient.invalidateQueries({ queryKey: ["properties"] });
+    queryClient.invalidateQueries({ queryKey: ["cms-property"] });
+    queryClient.invalidateQueries({ queryKey: ["cms-properties"] });
     queryClient.invalidateQueries({ queryKey: ["my-linked-properties"] });
     if (propertyId) {
       queryClient.invalidateQueries({ queryKey: ["property", propertyId] });

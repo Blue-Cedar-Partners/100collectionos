@@ -11,6 +11,7 @@ import {
   reviewsForSync,
 } from "../src/lib/enrichedPropertyContent.js";
 import { expandCmsPropertyTextAliases } from "../src/lib/cmsPropertyText.js";
+import { expandCmsPropertyGalleryAliases } from "../src/lib/cmsPropertyGallery.js";
 import {
   normalizeListingUrl,
   pickMatchingPropertyRow,
@@ -332,7 +333,9 @@ export async function handleCmsData(req: any, res: any, body: any = {}) {
 
     if (action === "create") {
       const record = pickColumns(
-        table === "properties" ? expandCmsPropertyTextAliases(data) : data,
+        table === "properties"
+          ? expandCmsPropertyGalleryAliases(expandCmsPropertyTextAliases(data))
+          : data,
         allowed
       );
       const rowId = String(data?.id || `${table.slice(0, 3)}:${newId()}`);
@@ -388,6 +391,7 @@ export async function handleCmsData(req: any, res: any, body: any = {}) {
         }
         if (!reviewsForSync(nextData)) delete nextData.reviews;
         Object.assign(nextData, expandCmsPropertyTextAliases(nextData));
+        Object.assign(nextData, expandCmsPropertyGalleryAliases(nextData));
       }
       const record = pickColumns(nextData, allowed);
       delete record.id;
@@ -450,7 +454,9 @@ export async function handleCmsData(req: any, res: any, body: any = {}) {
       const items = [];
       for (const item of data || []) {
         const record = pickColumns(
-          table === "properties" ? expandCmsPropertyTextAliases(item) : item,
+          table === "properties"
+            ? expandCmsPropertyGalleryAliases(expandCmsPropertyTextAliases(item))
+            : item,
           allowed
         );
         const rowId = String(item?.id || `${table.slice(0, 3)}:${newId()}`);
