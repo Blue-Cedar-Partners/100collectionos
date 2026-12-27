@@ -773,11 +773,7 @@ export default function PropertyDetail() {
 
   const cmsImagesArr = useMemo(() => {
     if (!cmsPropertyRow) return [];
-    if (Array.isArray(cmsPropertyRow.images) && cmsPropertyRow.images.length) return cmsPropertyRow.images;
-    if (Array.isArray(cmsPropertyRow.photo_urls) && cmsPropertyRow.photo_urls.length) {
-      return cmsPropertyRow.photo_urls;
-    }
-    return [];
+    return Array.isArray(cmsPropertyRow.images) ? cmsPropertyRow.images : [];
   }, [cmsPropertyRow]);
 
   const seoTitleValue = useMemo(() => {
@@ -794,18 +790,19 @@ export default function PropertyDetail() {
     () => (Array.isArray(baseProperty?.photo_urls) ? baseProperty.photo_urls.filter(Boolean) : []),
     [baseProperty?.photo_urls]
   );
-  // cms.properties gallery is authoritative; Base44 photo_urls fill gaps only.
+  // cms.properties gallery is authoritative, including a curated empty list.
   const propertyImagesArr = useMemo(() => {
-    if (cmsImagesArr.length) return cmsImagesArr;
+    if (cmsPropertyRow?.cms_gallery_stored) return cmsImagesArr;
     return basePhotoUrls;
-  }, [cmsImagesArr, basePhotoUrls]);
+  }, [cmsPropertyRow?.cms_gallery_stored, cmsImagesArr, basePhotoUrls]);
 
-  // Hydrate empty CMS galleries from image_metadata when needed.
+  // Hydrate CMS galleries from image_metadata only when nothing has been stored yet.
   const syncRef = useRef(null);
   useEffect(() => {
     const cmsTarget = cmsPropertyRow?.id || (propertyId ? `base44:${propertyId}` : null);
     if (!property || !cmsTarget) return;
     if (syncRef.current === cmsTarget) return;
+    if (cmsPropertyRow?.cms_gallery_stored) return;
     if (cmsImagesArr.length > 0) return;
 
     const metadataUrls = metadataImages
@@ -848,6 +845,7 @@ export default function PropertyDetail() {
     property?.id,
     metadataImages,
     cmsImagesArr,
+    cmsPropertyRow?.cms_gallery_stored,
     cmsPropertyRow?.id,
     cmsQueryKey,
     propertyId,
@@ -906,9 +904,11 @@ export default function PropertyDetail() {
   // Match the first image shown in the Images tab: propertiesbase44 / CMS gallery,
   // then image_metadata, then property_image.
   const firstMetadataImage = imageUrlFromMetadata(metadataImages[0]);
-  const heroImage = normalizeStorageUrl(propertyImagesArr.length > 0 ? propertyImagesArr[0] : null)
-    || firstMetadataImage
-    || normalizeStorageUrl(property.property_image);
+  const heroImage = cmsPropertyRow?.cms_gallery_stored
+    ? normalizeStorageUrl(propertyImagesArr[0] || null)
+    : (normalizeStorageUrl(propertyImagesArr.length > 0 ? propertyImagesArr[0] : null)
+      || firstMetadataImage
+      || normalizeStorageUrl(property.property_image));
 
   // Parse propdescription / internal_notes (object from Neon jsonb, or JSON string)
   let parsedNotes = null;
@@ -1384,7 +1384,8 @@ export default function PropertyDetail() {
           <PropertyImagesTab
             listingUrl={property.vrm_url || property.listing_url}
             propertyImages={propertyImagesArr}
-            photoUrls={basePhotoUrls.length ? basePhotoUrls : cmsImagesArr}
+            photoUrls={propertyImagesArr}
+            galleryStored={!!cmsPropertyRow?.cms_gallery_stored || propertyImagesArr.length > 0}
             photoAltTexts={resolvedPhotoAltTexts}
             propertyName={property.property_name || "Property"}
             supabasePropertyId={hasSbId ? sbId : supabaseProperty?.id}

@@ -34,3 +34,16 @@ test("normalizeCmsProperty does not revive an explicitly cleared canonical field
   assert.equal(row.text, "");
   assert.equal(row.unique_feature, "");
 });
+
+test("normalizeCmsProperty keeps a reordered CMS gallery and does not revive photo_urls extras", () => {
+  const row = normalizeCmsProperty({
+    id: "base44:abc",
+    images: ["b.jpg", "a.jpg"],
+    photo_urls: ["a.jpg", "b.jpg", "c.jpg"],
+    property_image: "a.jpg",
+  });
+  assert.deepEqual(row.images, ["b.jpg", "a.jpg"]);
+  assert.deepEqual(row.photo_urls, ["b.jpg", "a.jpg"]);
+  assert.equal(row.property_image, "b.jpg");
+  assert.equal(row.cms_gallery_stored, true);
+});

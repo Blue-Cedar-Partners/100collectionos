@@ -5,9 +5,10 @@ import {
   reviewsForSync,
 } from "../src/lib/enrichedPropertyContent.js";
 import { expandCmsPropertyTextAliases } from "../src/lib/cmsPropertyText.js";
+import { expandCmsPropertyGalleryAliases } from "../src/lib/cmsPropertyGallery.js";
 
 async function preparePropertyWrite(pool: any, id: string, body: Record<string, any>) {
-  const next = expandCmsPropertyTextAliases({ ...body });
+  const next = expandCmsPropertyGalleryAliases(expandCmsPropertyTextAliases({ ...body }));
   const wantsDescription = Object.prototype.hasOwnProperty.call(next, "propdescription");
   const wantsReviews = Object.prototype.hasOwnProperty.call(next, "reviews");
   if (!wantsDescription && !wantsReviews) return next;
@@ -173,7 +174,9 @@ export async function handleNeonEntity(req: any, res: any, entityName: string, r
       for (const item of records) {
         const id = item.id || newId();
         const data = {
-          ...(entityName === "Property" ? expandCmsPropertyTextAliases(item) : item),
+          ...(entityName === "Property"
+            ? expandCmsPropertyGalleryAliases(expandCmsPropertyTextAliases(item))
+            : item),
           id,
         };
         const { rows } = await pool.query(
@@ -216,7 +219,9 @@ export async function handleNeonEntity(req: any, res: any, entityName: string, r
     if (method === "POST" && !rest) {
       const id = body.id || newId();
       const data = {
-        ...(entityName === "Property" ? expandCmsPropertyTextAliases(body) : body),
+        ...(entityName === "Property"
+          ? expandCmsPropertyGalleryAliases(expandCmsPropertyTextAliases(body))
+          : body),
         id,
       };
       const { rows } = await pool.query(

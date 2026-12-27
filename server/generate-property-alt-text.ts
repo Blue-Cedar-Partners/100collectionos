@@ -588,6 +588,16 @@ export async function ensurePropertyAltTexts(
   }
 
   if (filled > 0) {
+    const latest = (await loadProperty(propertyId)) || row;
+    const latestUrls = asStringArray(latest.data.photo_urls).filter(Boolean);
+    const altByUrl = new Map();
+    photoUrls.forEach((url, i) => {
+      const alt = String(alts[i] || "").trim();
+      if (url && alt) altByUrl.set(url, alt);
+    });
+    const alignedAlts = (latestUrls.length ? latestUrls : photoUrls).map(
+      (url, i) => altByUrl.get(url) || String(alts[i] || "").trim()
+    );
     const pool = getNeonPool();
     await pool.query(
       `UPDATE base44.property
@@ -597,24 +607,23 @@ export async function ensurePropertyAltTexts(
       [
         row.id,
         JSON.stringify({
-          photo_alt_texts: alts,
+          photo_alt_texts: alignedAlts,
           updated_date: new Date().toISOString(),
         }),
       ]
     );
-    // Neon cms.properties is SoT for public galleries / alt text.
+    // Alt text only. Do not resync the gallery snapshot from when vision started —
+    // that would undo a removal or reorder saved while alts were generating.
     try {
       const { syncPropertyRecordToCms } = await import("./sync-property-to-cms.js");
       await syncPropertyRecordToCms(
         {
-          ...row.data,
           id: row.id,
-          photo_urls: photoUrls,
-          photo_alt_texts: alts,
+          photo_alt_texts: alignedAlts,
         },
         {
           base44Id: row.id,
-          supabaseId: row.data?.supabase_property_id || null,
+          supabaseId: latest.data?.supabase_property_id || row.data?.supabase_property_id || null,
         }
       );
     } catch (e: any) {
@@ -623,13 +632,14 @@ export async function ensurePropertyAltTexts(
 
     // Live site also reads supabase.image_metadata.alttext by gallery order.
     try {
-      await syncVisionAltsToImageMetadata(row.data, alts);
+      await syncVisionAltsToImageMetadata(latest.data, alignedAlts);
     } catch (e: any) {
       console.warn(
         "[generatePropertyAltText] image_metadata sync failed:",
         e?.message || e
       );
     }
+    alts.splice(0, alts.length, ...alignedAlts);
   }
 
   return {

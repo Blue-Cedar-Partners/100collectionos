@@ -4,6 +4,10 @@
  */
 
 import { readAliasedCmsText } from "./cmsPropertyText.js";
+import {
+  cmsGalleryWasStored,
+  readAuthoritativeGallery,
+} from "./cmsPropertyGallery.js";
 
 export function normalizeCmsProperty(row) {
   if (!row || typeof row !== "object") return null;
@@ -12,11 +16,7 @@ export function normalizeCmsProperty(row) {
   const listingUrl = row.listing_url || row.url || row.vrm_url || null;
   const sleeps = row.sleeps || row.occupancy || null;
   const propertyType = row.property_type || row.house_type || null;
-  const images = Array.isArray(row.images)
-    ? row.images
-    : Array.isArray(row.photo_urls)
-      ? row.photo_urls
-      : [];
+  const images = readAuthoritativeGallery(row);
 
   return {
     ...row,
@@ -40,7 +40,10 @@ export function normalizeCmsProperty(row) {
     text: readAliasedCmsText(row.text, row.description),
     description: readAliasedCmsText(row.description, row.text),
     images,
-    photo_urls: Array.isArray(row.photo_urls) ? row.photo_urls : images,
+    photo_urls: images,
+    vrm_images: images,
+    property_image: images[0] || row.property_image || null,
+    cms_gallery_stored: cmsGalleryWasStored(row),
     created_date: row.created_at || row.created_date || null,
     updated_date: row.updated_at || row.updated_date || row.created_at || null,
     supabase_property_id:
