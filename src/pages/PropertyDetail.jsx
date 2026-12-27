@@ -25,6 +25,11 @@ import PropertyListingDetailsEditor from "../components/portal/PropertyListingDe
 import PetFriendlyToggle from "../components/properties/PetFriendlyToggle";
 import { asPlainObject, reviewsForSync } from "@/lib/enrichedPropertyContent";
 import {
+  CMS_CLEARABLE_TEXT_FIELDS,
+  expandCmsPropertyTextAliases,
+} from "@/lib/cmsPropertyText";
+import { normalizeCmsProperty } from "@/lib/cmsProperty";
+import {
   cmsStoredCount,
   parseCountFieldSave,
   scrapedCountHint,
@@ -365,6 +370,12 @@ export default function PropertyDetail() {
           ]);
           for (const [k, v] of Object.entries(cmsPropertyRow)) {
             if (lifecycleKeys.has(k)) continue;
+            // CMS is source of truth for optional copy. Empty / null means the
+            // admin cleared the field — do not keep a stale Base44 value.
+            if (CMS_CLEARABLE_TEXT_FIELDS.has(k)) {
+              merged[k] = v === "" ? null : v;
+              continue;
+            }
             if (v !== null && v !== undefined && v !== "") {
               if (
                 (k === "propdescription" || k === "internal_notes") &&
@@ -379,11 +390,6 @@ export default function PropertyDetail() {
               merged[k] = v;
             }
           }
-          // SEO + copy always prefer CMS when present (including after bulk optimize).
-          if (cmsPropertyRow.seo_title) merged.seo_title = cmsPropertyRow.seo_title;
-          if (cmsPropertyRow.seo_description) merged.seo_description = cmsPropertyRow.seo_description;
-          if (cmsPropertyRow.text) merged.text = cmsPropertyRow.text;
-          if (cmsPropertyRow.excerpt) merged.excerpt = cmsPropertyRow.excerpt;
         }
         merged.listing_url = baseProperty.listing_url || cmsPropertyRow?.listing_url;
         merged.vrm_url = cmsPropertyRow?.vrm_url || baseProperty.vrm_url;
@@ -417,16 +423,20 @@ export default function PropertyDetail() {
       (propertyId ? `base44:${propertyId}` : null) ||
       (hasSbId ? `supabase:${sbId}` : null);
 
-    const updateData =
+    const updateData = expandCmsPropertyTextAliases(
       field === "status"
         ? { status: value, active: value === "active", ...(value === "active" ? { portal_visible: true } : {}) }
-        : { [field]: value };
+        : { [field]: value }
+    );
     // Keep common aliases in sync on CMS rows.
     if (field === "property_name") updateData.name = value;
     if (field === "market") updateData.destination = value;
     if (field === "listing_url") updateData.url = value;
     if (field === "sleeps") updateData.occupancy = value;
     if (field === "property_type") updateData.house_type = value;
+    const mirrorData = MIRROR_FIELDS.has(field)
+      ? expandCmsPropertyTextAliases({ [field]: value })
+      : null;
 
     if (!cmsTarget && !cmsPropertyRow && !isLoadingCms) {
       const listingUrl = baseProperty?.listing_url || baseProperty?.vrm_url;
@@ -459,12 +469,12 @@ export default function PropertyDetail() {
         unique_feature: baseProperty?.unique_feature,
         [field]: value,
       };
-      const created = await cms.create("properties", createData);
+      const created = await cms.create("properties", expandCmsPropertyTextAliases(createData));
       const newRow = created?.item || created;
       if (newRow?.id && propertyId) {
         await base44.entities.Property.update(propertyId, {
           ...(hasSbId ? {} : {}),
-          ...(MIRROR_FIELDS.has(field) ? { [field]: value } : {}),
+          ...(mirrorData || {}),
         });
       }
       queryClient.invalidateQueries({ queryKey: ["cms-property"] });
@@ -476,7 +486,7 @@ export default function PropertyDetail() {
 
     if (cmsTarget) {
       const updated = await cms.update("properties", cmsTarget, updateData);
-      const row = updated?.item || updated;
+      const row = normalizeCmsProperty(updated?.item || updated);
       if (row) {
         queryClient.setQueryData(["cms-property", cmsQueryKey], (prev) => ({
           ...(prev || {}),
@@ -489,11 +499,12 @@ export default function PropertyDetail() {
     }
 
     // Mirror to Base44 for partner-tab / archive joins.
-    if (baseProperty && MIRROR_FIELDS.has(field)) {
+    if (baseProperty && mirrorData) {
       try {
-        await base44.entities.Property.update(propertyId, { [field]: value });
+        await base44.entities.Property.update(propertyId, mirrorData);
         queryClient.invalidateQueries({ queryKey: ["property", propertyId] });
         queryClient.invalidateQueries({ queryKey: ["partner-properties"] });
+        queryClient.invalidateQueries({ queryKey: ["cms-property"] });
       } catch {}
     }
   }, [hasSbId, sbId, cmsQueryKey, cmsPropertyRow, propertyId, queryClient, baseProperty, isLoadingCms]);

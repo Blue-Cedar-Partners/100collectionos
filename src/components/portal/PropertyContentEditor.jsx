@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import { base44 } from "@/api/base44Client";
 import { Pencil, Save, X, Loader2 } from "lucide-react";
 import { toast } from "sonner";
+import { readAliasedCmsText } from "@/lib/cmsPropertyText";
 
 /**
  * Inline editor for partner-editable property content:
@@ -24,23 +25,23 @@ export default function PropertyContentEditor({
   const [saving, setSaving] = useState(false);
 
   const [shortSummary, setShortSummary] = useState(
-    property?.short_summary || property?.excerpt || ""
+    readAliasedCmsText(property?.short_summary, property?.excerpt) || ""
   );
   const [description, setDescription] = useState(
-    property?.description || property?.text || ""
+    readAliasedCmsText(property?.description, property?.text) || ""
   );
   const [why100, setWhy100] = useState(
-    property?.why_100_collection || property?.why_onehundred || ""
+    readAliasedCmsText(property?.why_100_collection, property?.why_onehundred) || ""
   );
   const [uniqueFeatures, setUniqueFeatures] = useState(
-    property?.unique_features || property?.unique_feature || ""
+    readAliasedCmsText(property?.unique_features, property?.unique_feature) || ""
   );
 
   const startEdit = () => {
-    setShortSummary(property?.short_summary || property?.excerpt || "");
-    setDescription(property?.description || property?.text || "");
-    setWhy100(property?.why_100_collection || property?.why_onehundred || "");
-    setUniqueFeatures(property?.unique_features || property?.unique_feature || "");
+    setShortSummary(readAliasedCmsText(property?.short_summary, property?.excerpt) || "");
+    setDescription(readAliasedCmsText(property?.description, property?.text) || "");
+    setWhy100(readAliasedCmsText(property?.why_100_collection, property?.why_onehundred) || "");
+    setUniqueFeatures(readAliasedCmsText(property?.unique_features, property?.unique_feature) || "");
     setEditing(true);
   };
 
@@ -78,10 +79,10 @@ export default function PropertyContentEditor({
   const inputCls =
     "w-full px-3 py-2.5 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-[#C9A96E]/30 resize-none";
 
-  const displaySummary = property?.short_summary || property?.excerpt;
-  const displayDescription = property?.description || property?.text;
-  const displayWhy100 = property?.why_100_collection || property?.why_onehundred;
-  const displayUnique = property?.unique_features || property?.unique_feature;
+  const displaySummary = readAliasedCmsText(property?.short_summary, property?.excerpt);
+  const displayDescription = readAliasedCmsText(property?.description, property?.text);
+  const displayWhy100 = readAliasedCmsText(property?.why_100_collection, property?.why_onehundred);
+  const displayUnique = readAliasedCmsText(property?.unique_features, property?.unique_feature);
 
   return (
     <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-6 mb-4 impersonation-allow-writes">

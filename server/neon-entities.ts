@@ -4,9 +4,10 @@ import {
   mergePropDescription,
   reviewsForSync,
 } from "../src/lib/enrichedPropertyContent.js";
+import { expandCmsPropertyTextAliases } from "../src/lib/cmsPropertyText.js";
 
 async function preparePropertyWrite(pool: any, id: string, body: Record<string, any>) {
-  const next = { ...body };
+  const next = expandCmsPropertyTextAliases({ ...body });
   const wantsDescription = Object.prototype.hasOwnProperty.call(next, "propdescription");
   const wantsReviews = Object.prototype.hasOwnProperty.call(next, "reviews");
   if (!wantsDescription && !wantsReviews) return next;
@@ -171,7 +172,10 @@ export async function handleNeonEntity(req: any, res: any, entityName: string, r
       const created = [];
       for (const item of records) {
         const id = item.id || newId();
-        const data = { ...item, id };
+        const data = {
+          ...(entityName === "Property" ? expandCmsPropertyTextAliases(item) : item),
+          id,
+        };
         const { rows } = await pool.query(
           `INSERT INTO base44.${table} (id, created_date, updated_date, created_by, created_by_id, is_sample, data)
            VALUES ($1, now(), now(), $2, $3, $4, $5::jsonb)
@@ -211,7 +215,10 @@ export async function handleNeonEntity(req: any, res: any, entityName: string, r
 
     if (method === "POST" && !rest) {
       const id = body.id || newId();
-      const data = { ...body, id };
+      const data = {
+        ...(entityName === "Property" ? expandCmsPropertyTextAliases(body) : body),
+        id,
+      };
       const { rows } = await pool.query(
         `INSERT INTO base44.${table} (id, created_date, updated_date, created_by, created_by_id, is_sample, data)
          VALUES ($1, now(), now(), $2, $3, $4, $5::jsonb)

@@ -10,6 +10,7 @@ import {
   mergePropDescription,
   reviewsForSync,
 } from "../src/lib/enrichedPropertyContent.js";
+import { expandCmsPropertyTextAliases } from "../src/lib/cmsPropertyText.js";
 import {
   normalizeListingUrl,
   pickMatchingPropertyRow,
@@ -330,7 +331,10 @@ export async function handleCmsData(req: any, res: any, body: any = {}) {
     }
 
     if (action === "create") {
-      const record = pickColumns(data, allowed);
+      const record = pickColumns(
+        table === "properties" ? expandCmsPropertyTextAliases(data) : data,
+        allowed
+      );
       const rowId = String(data?.id || `${table.slice(0, 3)}:${newId()}`);
       if (!record.created_at) record.created_at = new Date().toISOString();
       record.updated_at = new Date().toISOString();
@@ -383,6 +387,7 @@ export async function handleCmsData(req: any, res: any, body: any = {}) {
           }
         }
         if (!reviewsForSync(nextData)) delete nextData.reviews;
+        Object.assign(nextData, expandCmsPropertyTextAliases(nextData));
       }
       const record = pickColumns(nextData, allowed);
       delete record.id;
@@ -444,7 +449,10 @@ export async function handleCmsData(req: any, res: any, body: any = {}) {
     if (action === "bulk_create") {
       const items = [];
       for (const item of data || []) {
-        const record = pickColumns(item, allowed);
+        const record = pickColumns(
+          table === "properties" ? expandCmsPropertyTextAliases(item) : item,
+          allowed
+        );
         const rowId = String(item?.id || `${table.slice(0, 3)}:${newId()}`);
         if (!record.created_at) record.created_at = new Date().toISOString();
         record.updated_at = new Date().toISOString();
