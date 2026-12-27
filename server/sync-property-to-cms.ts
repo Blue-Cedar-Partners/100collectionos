@@ -8,6 +8,7 @@ import {
   resolvePropDescriptionForCms,
   reviewsForSync,
 } from "../src/lib/enrichedPropertyContent.js";
+import { pickSyncedAliasedText } from "../src/lib/cmsPropertyText.js";
 import {
   normalizeListingUrl,
   pickMatchingPropertyRow,
@@ -252,23 +253,23 @@ export async function syncPropertyRecordToCms(
     if (seoDescription) patch.seo_description = seoDescription;
   }
   if (source.excerpt !== undefined || source.short_summary !== undefined) {
-    const excerpt = asString(source.excerpt ?? source.short_summary);
+    const excerpt = pickSyncedAliasedText(source.excerpt, source.short_summary) ?? null;
     patch.excerpt = excerpt;
     patch.short_summary = excerpt;
   }
   if (source.text !== undefined || source.description !== undefined) {
-    const text = asString(source.text ?? source.description);
+    const text = pickSyncedAliasedText(source.text, source.description) ?? null;
     patch.text = text;
     patch.description = text;
   }
   if (source.headline !== undefined) patch.headline = asString(source.headline);
   if (source.unique_feature !== undefined || source.unique_features !== undefined) {
-    const u = asString(source.unique_feature ?? source.unique_features);
+    const u = pickSyncedAliasedText(source.unique_feature, source.unique_features) ?? null;
     patch.unique_feature = u;
     patch.unique_features = u;
   }
   if (source.why_onehundred !== undefined || source.why_100_collection !== undefined) {
-    const w = asString(source.why_onehundred ?? source.why_100_collection);
+    const w = pickSyncedAliasedText(source.why_onehundred, source.why_100_collection) ?? null;
     patch.why_onehundred = w;
     patch.why_100_collection = w;
   }

@@ -3,6 +3,8 @@
  * cms.properties is the source of truth for property content on portal + public site.
  */
 
+import { readAliasedCmsText } from "./cmsPropertyText.js";
+
 export function normalizeCmsProperty(row) {
   if (!row || typeof row !== "object") return null;
   const name = row.property_name || row.name || "";
@@ -29,9 +31,14 @@ export function normalizeCmsProperty(row) {
     occupancy: row.occupancy || sleeps,
     property_type: propertyType,
     house_type: row.house_type || propertyType,
-    why_onehundred: row.why_onehundred || row.why_100_collection || null,
-    excerpt: row.excerpt || row.short_summary || null,
-    text: row.text || row.description || null,
+    why_onehundred: readAliasedCmsText(row.why_onehundred, row.why_100_collection),
+    why_100_collection: readAliasedCmsText(row.why_100_collection, row.why_onehundred),
+    unique_feature: readAliasedCmsText(row.unique_feature, row.unique_features),
+    unique_features: readAliasedCmsText(row.unique_features, row.unique_feature),
+    excerpt: readAliasedCmsText(row.excerpt, row.short_summary),
+    short_summary: readAliasedCmsText(row.short_summary, row.excerpt),
+    text: readAliasedCmsText(row.text, row.description),
+    description: readAliasedCmsText(row.description, row.text),
     images,
     photo_urls: Array.isArray(row.photo_urls) ? row.photo_urls : images,
     created_date: row.created_at || row.created_date || null,
